@@ -17,7 +17,7 @@
 | 2026-11-27 | run_55dc23e83d43 (#32 #39) | - | 604 / 4207 | 1277 | - | start n/a; wf_prep_check added to issue-workflow.sh (W24); 5 min friction |
 | 2026-11-29 | run_3a49c398edcb (#26 #28 #41 #40 #31 #29, 3 PRs) | - | 604 / 4207 | 1285 | - | start n/a; no edits; 25 min friction (gate flakes) |
 | 2026-11-29 | run_0b448148015c (#48 #50, 1 PR #51) | - | 604 / 4207 | 1325 | - | start 54401; 25 min friction; repeat-the-file hint added |
-| 2026-12-08 | run_24dc879dbdd8 (#57, PRs #59 #60 into next, #62 into main) | 644 / 4543 | 905 / 5444 | 1612 | - | start 55591; profile +48 words (W28, W29); 14 min friction; WF_PROTO_CMD added by the coordinator during the run (7a2feaf); no convergence needed |
+| 2026-12-08 | run_24dc879dbdd8 (#57, PRs #59 #60 into next, #62 into main) | 905 / 5444 | 644 / 4543 | 1643 | 3192 | start 55591; profile +48 words (W28, W29); 14 min friction; WF_PROTO_CMD added by the coordinator during the run (7a2feaf); no convergence needed |
 
 ## Watch list
 | id | root cause | kind | target | seen | last | status |
