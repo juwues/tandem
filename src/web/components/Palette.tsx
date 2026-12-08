@@ -10,7 +10,7 @@ import { NO_REPOS, openCard, useStore, useCard, useCards } from "../store.ts";
 import { setTheme } from "../theme.ts";
 import { Dialog } from "../ui/Dialog.tsx";
 import { canUndo } from "../ui/Toast.tsx";
-import { MOVE_ENTRIES, TRIAGE_ENTRIES, applicable, moveBlocked, useTriageTargets } from "../triage.ts";
+import { MOVE_ENTRIES, TRIAGE_ENTRIES, applicable, moveBlocked, todoCards, useTriageTargets } from "../triage.ts";
 import { shortRepo } from "./bits.tsx";
 
 export function Palette() {
@@ -67,9 +67,10 @@ function PaletteBody() {
               seen: unseenLooks(targets).length > 0,
               unseen: seenLooks(targets).length > 0,
             },
+        todo: todoCards(cards).length,
         setTheme,
       }),
-    [view, focus, selected, failed, marked, repoCount, lanes, filter, live, targets, cfg, moveStep],
+    [view, focus, selected, failed, marked, repoCount, lanes, filter, live, targets, cfg, moveStep, cards],
   );
   const groups = [...new Set(actions.map((a) => a.group))];
   const item = (a: PaletteAction) => {

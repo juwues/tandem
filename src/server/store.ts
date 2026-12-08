@@ -4,7 +4,7 @@
 import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
-import type { WorkflowConfig } from "../core/config.ts";
+import type { StoredWorkflow } from "../core/config.ts";
 import type { RawIssue } from "../core/types.ts";
 
 export const tandemHome = () => process.env.TANDEM_HOME ?? join(homedir(), ".tandem");
@@ -17,7 +17,7 @@ export interface LocalState {
   repoPaths: Record<string, string>;
   /** owner/repo -> when it was opted in: Done Cards closed before that count as Seen */
   optedInAt: Record<string, string>;
-  workflow?: Partial<WorkflowConfig>;
+  workflow?: StoredWorkflow;
 }
 
 /** Bump when a sync starts reading more issue fields: an older cache lacks them and is re-fetched in full once. */

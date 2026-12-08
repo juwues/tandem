@@ -1,8 +1,9 @@
 // Domain model shared by server and web. Vocabulary: GLOSSARY.md.
 import type { WorkflowConfig } from "./config.ts";
 
-export type Phase = "Inbox" | "Backlog" | "UX Design" | "Build" | "Done";
-export const PHASES: Phase[] = ["Inbox", "Backlog", "UX Design", "Build", "Done"];
+/** The Board's columns: GitHub's issue statuses (#57). Untriaged Cards are the Inbox group inside Backlog (`Card.inbox`), not a Phase. */
+export type Phase = "Backlog" | "Todo" | "UX Design" | "Build" | "Done";
+export const PHASES: Phase[] = ["Backlog", "Todo", "UX Design", "Build", "Done"];
 
 export type NextStep = "design" | "specify" | "build";
 
@@ -164,9 +165,9 @@ export interface Card {
   labels: string[];
   /** GitHub's native issue status by name, or null (#18) */
   status: string | null;
-  /** handed to an agent and not started yet: the status is the workflow's `handedStatus`, the Card open, in Backlog and not on hold */
-  handed: boolean;
   phase: Phase;
+  /** untriaged: in Backlog with an Inbox label (`inboxLabels`) or no Next step; shown in the "Inbox" group atop the Backlog column (#57) */
+  inbox: boolean;
   nextStep: NextStep | null;
   /** carries the Board's hold label (`on-hold`): no stage starts on it and it is not merged */
   onHold: boolean;

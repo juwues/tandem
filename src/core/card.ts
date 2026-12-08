@@ -15,6 +15,7 @@ function matches(issue: RawIssue, pr: RawPullRequest | null, when: PhaseConditio
   if (when.anyLabel && !when.anyLabel.some((l) => issue.labels.includes(l))) return false;
   if (when.anyStatus && !(issue.status && when.anyStatus.includes(issue.status))) return false;
   if (when.openPr && pr?.state !== "open") return false;
+  if (when.noLabel && when.noLabel.some((l) => issue.labels.includes(l))) return false;
   return true;
 }
 
@@ -22,7 +23,7 @@ function matches(issue: RawIssue, pr: RawPullRequest | null, when: PhaseConditio
 export const isWayfinderIssue = (i: RawIssue, cfg: WorkflowConfig) => i.labels.some((l) => l === cfg.wayfinderMapLabel || l.startsWith(cfg.wayfinderTicketPrefix));
 
 export function phaseOf(issue: RawIssue, pr: RawPullRequest | null, cfg: WorkflowConfig): Phase {
-  return cfg.phaseRules.find((r) => matches(issue, pr, r.when))?.phase ?? "Inbox";
+  return cfg.phaseRules.find((r) => matches(issue, pr, r.when))?.phase ?? "Backlog";
 }
 
 /**
@@ -34,9 +35,9 @@ export function holdsOf(labels: string[], cfg: Pick<WorkflowConfig, "holdLabel" 
   return { onHold, mergeHeld: !onHold && cfg.holdLabels.some((l) => l !== cfg.holdLabel && labels.includes(l)) };
 }
 
-/** Handed to an agent and not started yet: only while it can still be true (open, Backlog, not on hold). The Phase takes over once work starts. */
-export const handedOf = (c: { state: "open" | "closed"; status: string | null; phase: Phase; onHold: boolean }, cfg: WorkflowConfig) =>
-  c.state === "open" && c.phase === "Backlog" && !c.onHold && c.status === cfg.handedStatus;
+/** Untriaged (the Inbox group atop Backlog, #57): a Backlog Card with an Inbox label, or one without a Next step (no lane, or needs direction). */
+export const inboxOf = (c: { phase: Phase; labels: string[]; nextStep: NextStep | null }, cfg: Pick<WorkflowConfig, "inboxLabels">) =>
+  c.phase === "Backlog" && (c.nextStep === null || cfg.inboxLabels.some((l) => c.labels.includes(l)));
 
 export function priorityOf(labels: string[], cfg: WorkflowConfig): number | null {
   const ns = labels.flatMap((l) => (l.startsWith(cfg.priorityLabelPrefix) && /^[1-3]$/.test(l.slice(cfg.priorityLabelPrefix.length)) ? [Number(l.slice(cfg.priorityLabelPrefix.length))] : []));
@@ -90,6 +91,7 @@ export function buildCard(issue: RawIssue, cfg: WorkflowConfig, seenAt: string |
   const status = issue.status ?? null;
   const { onHold, mergeHeld } = holdsOf(issue.labels, cfg);
   const needsLook = phase === "Done" && (wentThroughDesign || cfg.lookLabels.some(has));
+  const nextStep = nextStepOf(issue.labels, cfg);
 
   return {
     key: cardKey(issue.repo, issue.number),
@@ -101,9 +103,9 @@ export function buildCard(issue: RawIssue, cfg: WorkflowConfig, seenAt: string |
     state: issue.state,
     labels: issue.labels,
     status,
-    handed: handedOf({ state: issue.state, status, phase, onHold }, cfg),
     phase,
-    nextStep: nextStepOf(issue.labels, cfg),
+    inbox: inboxOf({ phase, labels: issue.labels, nextStep }, cfg),
+    nextStep,
     onHold,
     mergeHeld,
     priority: priorityOf(issue.labels, cfg),

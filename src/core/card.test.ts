@@ -34,9 +34,10 @@ describe("markers", () => {
 
 describe("phases", () => {
   it("maps labels and state to phases", () => {
-    expect(card(101).phase).toBe("Inbox");
-    expect(card(102).phase).toBe("Inbox"); // fog: no lane
-    expect(card(103).phase).toBe("Backlog");
+    // untriaged Cards are Backlog, in its Inbox group (#57)
+    expect(card(101)).toMatchObject({ phase: "Backlog", inbox: true });
+    expect(card(102)).toMatchObject({ phase: "Backlog", inbox: true }); // fog: no lane
+    expect(card(103)).toMatchObject({ phase: "Backlog", inbox: false });
     expect(card(103).nextStep).toBe("specify");
     expect(card(104).phase).toBe("UX Design");
     expect(card(106).phase).toBe("Build");
@@ -57,21 +58,42 @@ describe("phases from the native issue status (#18, #44): the status carries sta
     expect(card(112)).toMatchObject({ phase: "Build", status: "In progress", labels: ["ready"] }); // the demo Card without a phase label
   });
   const openPr = { number: 9, title: "pr", url: "u", state: "open" as const, isDraft: false, labels: [], body: "Closes #103", updatedAt: new Date(now).toISOString() };
-  it("Backlog, Todo, no status or an unknown one say nothing: an open PR or the lane labels decide", () => {
-    for (const status of ["Backlog", "Todo", null, undefined, "Something new"]) {
+  it("Backlog, no status or an unknown one read as Backlog; an open PR is Build (#57)", () => {
+    for (const status of ["Backlog", null, undefined, "Something new"]) {
       expect(phase({ labels: ["needs-design"], status }), String(status)).toBe("Backlog");
       expect(phase({ labels: ["needs-spec"], status }), String(status)).toBe("Backlog");
       expect(phase({ labels: ["ready"], status }), String(status)).toBe("Backlog");
-      expect(phase({ labels: ["inbox"], status }), String(status)).toBe("Inbox");
-      expect(phase({ labels: [], status }), String(status)).toBe("Inbox");
+      expect(phase({ labels: ["inbox"], status }), String(status)).toBe("Backlog");
+      expect(phase({ labels: [], status }), String(status)).toBe("Backlog");
       expect(phase({ labels: ["ready"], status, pullRequests: [{ ...openPr }] }), String(status)).toBe("Build");
     }
-    // an issue read before statuses existed (an older cache, a repo without them) has no `status` key at all: its lane label decides
+    // an issue read before statuses existed (an older cache, a repo without them) has no `status` key at all: Backlog
     const { status: _, ...old } = raw(105);
-    expect(buildCard(old, cfg, null)).toMatchObject({ phase: "Backlog", status: null, handed: false });
+    expect(buildCard(old, cfg, null)).toMatchObject({ phase: "Backlog", status: null });
+  });
+  it("Todo is the status Todo on an open Card that is not on hold and not needing direction (#57)", () => {
+    expect(phase({ labels: ["ready"], status: "Todo" })).toBe("Todo");
+    expect(phase({ labels: [], status: "Todo" })).toBe("Todo");
+    expect(phase({ labels: ["inbox"], status: "Todo" })).toBe("Todo");
+    expect(phase({ labels: ["ready", "on-hold"], status: "Todo" })).toBe("Backlog");
+    expect(phase({ labels: ["needs-direction"], status: "Todo" })).toBe("Backlog");
+    expect(phase({ labels: ["ready", "on-hold-after-spec"], status: "Todo" })).toBe("Todo"); // a merge hold stops no pickup
+    expect(phase({ labels: ["ready"], status: "Todo", pullRequests: [{ ...openPr }] })).toBe("Build");
+    expect(phase({ state: "closed", stateReason: "completed", status: "Todo", closedAt: new Date(now).toISOString() })).toBe("Done");
+    expect(buildCard({ ...raw(103), labels: ["ready"], status: "Todo" }, cfg, null).inbox).toBe(false);
+  });
+  it("the Inbox group: a Backlog Card with an Inbox label or no Next step; read from the config (#57)", () => {
+    const inbox = (labels: string[], c = cfg) => buildCard({ ...raw(103), labels, status: "Backlog" }, c, null).inbox;
+    expect(inbox(["inbox"])).toBe(true);
+    expect(inbox(["inbox", "ready"])).toBe(true);
+    expect(inbox([])).toBe(true);
+    expect(inbox(["needs-spec", "needs-direction"])).toBe(true); // fog: no Next step
+    expect(inbox(["needs-spec"])).toBe(false);
+    expect(inbox(["triage", "ready"], { ...cfg, inboxLabels: ["triage"] })).toBe(true);
+    expect(inbox(["inbox", "ready"], { ...cfg, inboxLabels: ["triage"] })).toBe(false);
   });
   it("a leftover phase label moves no Card (#44): only the status carries started work", () => {
-    for (const status of ["Backlog", "Todo", null]) {
+    for (const status of ["Backlog", null]) {
       expect(phase({ labels: ["needs-design", "phase:design"], status }), String(status)).toBe("Backlog");
       expect(phase({ labels: ["ready", "phase:build"], status }), String(status)).toBe("Backlog");
     }
@@ -95,9 +117,10 @@ describe("phases from the native issue status (#18, #44): the status carries sta
     const labelsOnly = { ...cfg, phaseRules: cfg.phaseRules.filter((r) => !r.when.anyStatus) };
     expect(buildCard({ ...raw(103), status: "In progress" }, labelsOnly, null).phase).toBe("Backlog");
   });
-  it("a Card carries its status, and the demo data has one handed Card", () => {
-    expect(card(132)).toMatchObject({ status: "Todo", handed: true, phase: "Backlog" });
-    expect(card(130)).toMatchObject({ status: null, handed: false });
+  it("a Card carries its status; the demo data has a staged Card and a staged one on hold", () => {
+    expect(card(132)).toMatchObject({ status: "Todo", phase: "Todo" });
+    expect(card(133)).toMatchObject({ status: "Todo", phase: "Backlog", onHold: true });
+    expect(card(130)).toMatchObject({ status: null, phase: "Backlog" });
   });
 });
 
@@ -107,20 +130,21 @@ describe("priority and fog", () => {
     expect(card(101).priority).toBeNull();
     const odd = { ...demoIssues(now).find((i) => i.number === 103)!, labels: ["needs-spec", "priority:3", "priority:1", "priority:9"] };
     expect(buildCard(odd, cfg, null).priority).toBe(1);
-    expect(card(116)).toMatchObject({ fog: true, phase: "Inbox", nextStep: null });
+    expect(card(116)).toMatchObject({ fog: true, phase: "Backlog", inbox: true, nextStep: null });
     expect(card(101).fog).toBe(false);
   });
 });
 
 describe("the Next step a Board Card says", () => {
-  it("in Backlog and Inbox always, in UX Design and Build only when it is not the Phase's own step, never in Done", () => {
+  it("in Backlog and Todo always, in UX Design and Build only when it is not the Phase's own step, never in Done", () => {
     expect(nextStepNote(card(103), cfg)).toBe("specify"); // Backlog
     expect(nextStepNote(card(130), cfg)).toBe("build"); // Backlog
     expect(nextStepNote(card(104), cfg)).toBeNull(); // UX Design, design
     expect(nextStepNote(card(107), cfg)).toBeNull(); // Build, build
     expect(nextStepNote(card(105), cfg)).toBe("specify"); // Build, still to specify
     expect(nextStepNote({ phase: "Done", nextStep: "build" }, cfg)).toBeNull();
-    expect(nextStepNote({ phase: "Inbox", nextStep: null }, cfg)).toBeNull();
+    expect(nextStepNote({ phase: "Backlog", nextStep: null }, cfg)).toBeNull();
+    expect(nextStepNote({ phase: "Todo", nextStep: "build" }, cfg)).toBe("build");
   });
   it("follows the configuration, not the Phase names", () => {
     expect(nextStepNote(card(107), { phaseStep: {} })).toBe("build");

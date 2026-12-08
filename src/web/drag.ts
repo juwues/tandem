@@ -1,15 +1,15 @@
 // Pointer drag of Cards between Phases (D3: pointer events, so the ghost can show a stack with a count).
-// A drop on Inbox or Backlog is a move (`runMove`); the other Phases are set by agents and PR state.
+// A drop on Backlog or Todo is a move (`runMove`: triage, stage, unstage; #57); the other Phases are set by agents and PR state.
 import type { PointerEvent } from "react";
 import type { Card, Phase } from "../core/types.ts";
 import { autoScroll } from "./autoscroll.ts";
 import { currentCards, useStore } from "./store.ts";
 import { moveBlocked, runMove } from "./triage.ts";
 
-export const DROP_TARGETS: Phase[] = ["Inbox", "Backlog"];
+export const DROP_TARGETS: Phase[] = ["Backlog", "Todo"];
 export const REFUSAL: Partial<Record<Phase, string>> = {
-  "UX Design": "Agents move Cards here: use Hand to agent",
-  Build: "Agents move Cards here: use Hand to agent",
+  "UX Design": "Agents move Cards here: stage in Todo, then Start",
+  Build: "Agents move Cards here: stage in Todo, then Start",
   Done: "Done follows the merged PR",
 };
 
@@ -18,7 +18,7 @@ export function dropBlocked(to: Phase, cards: Card[]): string | null {
   if (!DROP_TARGETS.includes(to)) return REFUSAL[to] ?? "Cannot move Cards here";
   const s = useStore.getState();
   const cfg = s.board?.workflow;
-  return cfg ? moveBlocked(to as "Inbox" | "Backlog", cards, cfg, s.moveStep) : "Board not loaded";
+  return cfg ? moveBlocked(to as "Backlog" | "Todo", cards, cfg, s.moveStep) : "Board not loaded";
 }
 
 /** The dragged Cards, as they are now. */
@@ -103,11 +103,11 @@ export function startDrag(card: Card, e: PointerEvent) {
     const cards = dragCards(keys);
     const blocked = dropBlocked(over, cards);
     if (blocked) {
-      // Inbox or Backlog dropped on its own column is no news; any other reason is the one the column showed
+      // a Card dropped on its own column is no news; any other reason is the one the column showed
       if (!(DROP_TARGETS.includes(over) && cards.every((c) => c.phase === over))) useStore.getState().setNotice({ key: card.key, text: blocked, canStart: false });
       return;
     }
-    void runMove(over as "Inbox" | "Backlog", cards);
+    void runMove(over as "Backlog" | "Todo", cards);
   };
   // the browser took the gesture (scroll, a system dialog): drop the drag, nothing moves
   const cancel = () => {

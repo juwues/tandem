@@ -25,7 +25,7 @@ import { ToastRegion } from "./ui/Toast.tsx";
 const TITLES: Record<View, string> = { waiting: "Waiting on me", board: "Board", settings: "Settings" };
 
 /** The Cards of the view in on-screen order, split into the lists a ⌘A marks (Board columns, Waiting on me groups). */
-function navGroups(view: View, cards: Card[], openDays: Record<string, boolean>, linger: string | null, lanes: LaneView | null, focus: boolean): Card[][] {
+function navGroups(view: View, cards: Card[], openDays: Record<string, boolean>, linger: string | null, lanes: LaneView | null, focus: boolean, inboxOpen = true): Card[][] {
   if (view === "waiting" && focus) {
     const g = groupsOf(cards); // Focus walks the blockers and the unseen Looks only
     return [g.waiting, g.look];
@@ -34,7 +34,7 @@ function navGroups(view: View, cards: Card[], openDays: Record<string, boolean>,
     const q = queueOf(cards, linger);
     return [q.waiting, q.look, q.pickup];
   }
-  if (view === "board") return boardNavGroups(cards, openDays, lanes);
+  if (view === "board") return boardNavGroups(cards, openDays, lanes, inboxOpen);
   return [];
 }
 
@@ -98,14 +98,15 @@ export function App() {
   const setPalette = useStore((s) => s.setPalette);
   const cards = useCards();
   const openDays = useStore((s) => s.openDays);
+  const inboxOpen = useStore((s) => s.inboxOpen);
   const lanes = useLaneView();
   const linger = useStore((s) => s.linger);
   const focus = useStore((s) => s.focus);
   const setFocus = useStore((s) => s.setFocus);
   const keyCtx = useMemo<KeyCtx>(() => {
-    const groups = navGroups(view, cards, openDays, linger, lanes, focus);
+    const groups = navGroups(view, cards, openDays, linger, lanes, focus, inboxOpen);
     return { groups, order: groups.flat() };
-  }, [view, cards, openDays, linger, lanes, focus]);
+  }, [view, cards, openDays, linger, lanes, focus, inboxOpen]);
   const filter = useStore((s) => s.repoFilter);
   const everyCard = useAllCards();
   /** the Waiting on me count, and the same over every repo: a filtered count reads "3 of 7", so it is clear it is filtered and what the filter hides */
