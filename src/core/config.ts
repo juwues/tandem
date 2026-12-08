@@ -11,6 +11,8 @@ export interface PhaseCondition {
   anyStatus?: string[];
   /** an open pull request that closes the issue */
   openPr?: boolean;
+  /** none of these labels (a held or fog Card is not staged in Todo, #57) */
+  noLabel?: string[];
 }
 
 export interface PhaseRule {
@@ -25,12 +27,14 @@ export interface WorkflowConfig {
   nextStep: Record<string, NextStep>;
   /** the Next step a Phase is itself doing: a Card there shows its Next step only when it differs (a Build Card still to specify) */
   phaseStep: Partial<Record<Phase, NextStep>>;
-  /** the native issue status that means "handed to an agent, not started yet"; Tandem sets it on "Hand to agent" */
-  handedStatus: string;
+  /** labels that put a Backlog Card into the Inbox group (untriaged) by themselves; a Card without a Next step is there too (#57) */
+  inboxLabels: string[];
+  /** the native issue status that means "staged for pickup" (the Todo column, #57); Tandem sets it on a move to Todo and on "Hand to agent" */
+  stagedStatus: string;
   /** the statuses that mean work has started: a hand-over that cannot be taken back (Start coordinator) leaves them alone */
   startedStatuses: string[];
-  /** the status a handed Card goes back to when it is re-steered or its Push did not arrive (a status cannot be cleared) */
-  unhandedStatus: string;
+  /** the status a staged Card goes back to when it is moved to Backlog, re-steered, or its Push did not arrive (a status cannot be cleared) */
+  unstagedStatus: string;
   /** the hold labels: `holdLabel` (On hold: no stage starts, no merge) and the workflow's merge holds (Merge held: only the merge waits; docs/contract.md "Labels") */
   holdLabels: string[];
   /** the hold label Tandem itself sets and clears (the others belong to the workflow) */
@@ -59,24 +63,37 @@ export interface WorkflowConfig {
   coordinatorCommand: string;
 }
 
+/** Todo: staged for pickup, while it can be picked up (open, not held, not needing direction; #57) */
+const TODO_RULE: PhaseRule = { phase: "Todo", when: { state: "open", anyStatus: ["Todo"], noLabel: ["on-hold", "needs-direction"] } };
+
+/**
+ * A sprint tracker is running work, not an untriaged Card: labelled `sprint`, no lane label and no status (agent-workflow reference/sprint.md,
+ * "Start"). Its members carry `sprint` too, but a lane label and a status, so they stay where their status puts them (#57)
+ */
+const SPRINT_TRACKER_RULE: PhaseRule = {
+  phase: "Build",
+  when: { anyLabel: ["sprint"], noLabel: ["needs-design", "needs-spec", "ready", "inbox"] },
+};
+
 export const DEFAULT_WORKFLOW: WorkflowConfig = {
   phaseRules: [
     { phase: "Done", when: { state: "closed" } },
-    { phase: "Inbox", when: { anyLabel: ["inbox"] } },
-    // the native issue status carries started work (#18, #44): "In progress" is UX Design in the design lane, else Build. Backlog,
-    // Todo or no status say nothing about the Phase, so an open PR or the lane labels below decide (no phase labels: a repo
-    // without statuses needs its own rule in `~/.tandem/state.json`, ADR 0006)
+    // the native issue status carries started work (#18, #44): "In progress" is UX Design in the design lane, else Build. An open
+    // PR is Build. Todo is the staged column (#57); Backlog, no status or a repo without statuses read as Backlog (a repo without
+    // statuses needs its own rules in `~/.tandem/state.json`, ADR 0006)
     { phase: "UX Design", when: { anyStatus: ["In progress"], anyLabel: ["needs-design"] } },
     { phase: "Build", when: { anyStatus: ["In progress", "In review"] } },
     { phase: "Build", when: { openPr: true } },
-    { phase: "Backlog", when: { anyLabel: ["needs-design", "needs-spec", "ready"] } },
-    { phase: "Inbox", when: {} },
+    TODO_RULE,
+    SPRINT_TRACKER_RULE,
+    { phase: "Backlog", when: {} },
   ],
   nextStep: { "needs-design": "design", "needs-spec": "specify", ready: "build" },
   phaseStep: { "UX Design": "design", Build: "build" },
-  handedStatus: "Todo",
+  inboxLabels: ["inbox"],
+  stagedStatus: "Todo",
   startedStatuses: ["In progress", "In review"],
-  unhandedStatus: "Backlog",
+  unstagedStatus: "Backlog",
   holdLabels: ["on-hold", "on-hold-after-spec", "do-not-merge"],
   holdLabel: "on-hold",
   lookLabels: ["ux-impact"],
@@ -93,6 +110,36 @@ export const DEFAULT_WORKFLOW: WorkflowConfig = {
   coordinatorCommand: "/aw-coordinate",
 };
 
-export function mergeWorkflow(override: Partial<WorkflowConfig> | undefined): WorkflowConfig {
-  return { ...DEFAULT_WORKFLOW, ...(override ?? {}) };
+/** An override as `~/.tandem/state.json` may hold it: today's fields, or the ones before #57 (old key names, an "Inbox" Phase). */
+export type StoredWorkflow = Partial<Omit<WorkflowConfig, "phaseRules">> & {
+  phaseRules?: { phase: string; when: PhaseCondition }[];
+  handedStatus?: string;
+  unhandedStatus?: string;
+};
+
+/**
+ * The developer's override over the defaults. An override written before #57 still reads: `handedStatus`/`unhandedStatus` become
+ * `stagedStatus`/`unstagedStatus`; its "Inbox" Phase rules go (their labels become `inboxLabels` unless it sets them: the Inbox is a group
+ * in Backlog now), and it gets the default Todo rule before its first Backlog rule when it has no Todo rule (else Todo Cards read as Backlog).
+ */
+export function mergeWorkflow(override: StoredWorkflow | undefined): WorkflowConfig {
+  const { handedStatus, unhandedStatus, phaseRules, ...rest } = override ?? {};
+  const merged: WorkflowConfig = { ...DEFAULT_WORKFLOW, ...rest };
+  if (rest.stagedStatus === undefined && typeof handedStatus === "string") merged.stagedStatus = handedStatus;
+  if (rest.unstagedStatus === undefined && typeof unhandedStatus === "string") merged.unstagedStatus = unhandedStatus;
+  // the default Todo rule reads the staged status: an override that renames it (old key or new) without rules of its own keeps a Todo column
+  const todoOn = (status: string): PhaseRule => ({ phase: "Todo", when: { ...TODO_RULE.when, anyStatus: [status] } });
+  if (!Array.isArray(phaseRules)) {
+    if (merged.stagedStatus !== DEFAULT_WORKFLOW.stagedStatus) merged.phaseRules = merged.phaseRules.map((r) => (r === TODO_RULE ? todoOn(merged.stagedStatus) : r));
+    return merged;
+  }
+  const legacyInbox = phaseRules.filter((r) => r.phase === "Inbox").flatMap((r) => r.when.anyLabel ?? []);
+  if (rest.inboxLabels === undefined && legacyInbox.length) merged.inboxLabels = [...new Set(legacyInbox)];
+  const rules = phaseRules.filter((r): r is PhaseRule => r.phase !== "Inbox");
+  if (!rules.some((r) => r.phase === "Todo")) {
+    const at = rules.findIndex((r) => r.phase === "Backlog");
+    rules.splice(at < 0 ? rules.length : at, 0, todoOn(merged.stagedStatus));
+  }
+  merged.phaseRules = rules;
+  return merged;
 }

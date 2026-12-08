@@ -119,7 +119,7 @@ describe("feedback", () => {
     expect((await card(108)).seenAt).not.toBeNull();
     const res = await post("/api/issues", { repo: "acme/app", title: "New idea" });
     const { number } = await res.json();
-    expect((await card(number)).phase).toBe("Inbox");
+    expect(await card(number)).toMatchObject({ phase: "Backlog", inbox: true });
   });
 });
 
@@ -150,7 +150,7 @@ describe("triage", () => {
 
   it("creates a label on first use: priority and needs-direction reach the Card", async () => {
     await post("/api/cards/acme/app/102/labels", { add: ["priority:3", "needs-direction"], remove: [] });
-    expect(await card(102)).toMatchObject({ priority: 3, fog: true, nextStep: null, phase: "Inbox" });
+    expect(await card(102)).toMatchObject({ priority: 3, fog: true, nextStep: null, phase: "Backlog", inbox: true });
     await post("/api/cards/acme/app/102/labels", { add: ["priority:1"], remove: ["priority:3", "needs-direction"] });
     expect(await card(102)).toMatchObject({ priority: 1, fog: false });
   });
@@ -174,12 +174,12 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     expect(await res.json()).toEqual({ push: { delivered: true, runId: "run_fake_acme/app", reason: null }, restoreError: null });
     expect(order).toEqual(["status Todo", "push"]);
     expect(set).toHaveBeenCalledWith("acme/app", 130, "Todo");
-    expect(await card(130)).toMatchObject({ handed: true, status: "Todo", phase: "Backlog" });
+    expect(await card(130)).toMatchObject({ status: "Todo", phase: "Todo" });
     // a status is the whole write: no comment, so no marker an agent could read
     expect((await source.fetchIssues("acme/app", null)).find((i) => i.number === 130)!.comments.length).toBe(before);
     // GitHub has it: a fresh read of the repo (another device, a restart) shows the Card handed
     await board.refreshAll(true);
-    expect((await card(130)).handed).toBe(true);
+    expect((await card(130)).phase).toBe("Todo");
   });
 
   it("a status write that fails stops before the Push: nothing is sent, the Card is not handed, the reason comes back", async () => {
@@ -188,7 +188,7 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     expect(res.status).toBe(500);
     expect((await res.json()).error).toBe("GitHub GraphQL: viewer cannot set status");
     expect(pusher.sent).toEqual([]);
-    expect(await card(130)).toMatchObject({ handed: false, status: null });
+    expect(await card(130)).toMatchObject({ phase: "Backlog", status: null });
   });
 
   it("a Push that finds no Run puts the status back: Backlog for an issue that had none, the old one otherwise", async () => {
@@ -197,7 +197,7 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     expect(await res.json()).toEqual({ push: { delivered: false, runId: null, reason: NO_RUN }, restoreError: null });
     expect(set.mock.calls.map((c) => c[2])).toEqual(["Todo", "Backlog"]);
     expect(await status(B, 40)).toBe("Backlog");
-    expect((await (await view()).cards.find((c) => c.repo === B && c.number === 40))!.handed).toBe(false);
+    expect((await (await view()).cards.find((c) => c.repo === B && c.number === 40))!.phase).toBe("Backlog");
     await source.setStatus(B, 40, "In review");
     await board.refreshAll(true);
     set.mockClear();
@@ -211,7 +211,7 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     const res = await post("/api/cards/acme/app/130/start", {});
     expect(await res.json()).toEqual({ push: { delivered: false, runId: null, reason: "could not reach Orca" }, restoreError: null });
     expect(await status("acme/app", 130)).toBe("Backlog");
-    expect((await card(130)).handed).toBe(false);
+    expect((await card(130)).phase).toBe("Backlog");
   });
 
   it("a status that cannot be put back is named: the Card keeps Todo and says so", async () => {
@@ -230,7 +230,7 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     const res = await post("/api/cards/acme/app/132/start", {});
     expect((await res.json()).push).toMatchObject({ delivered: true });
     expect(set).not.toHaveBeenCalled();
-    expect((await card(132)).handed).toBe(true);
+    expect((await card(132)).phase).toBe("Todo");
   });
 
   it("a repo that offers no statuses: the Push goes out, nothing is written, the Card is not shown as handed", async () => {
@@ -238,7 +238,7 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     const res = await post("/api/cards/acme/app/130/start", {});
     expect(await res.json()).toEqual({ push: { delivered: true, runId: "run_fake_acme/app", reason: null }, restoreError: null });
     expect(set).toHaveBeenCalledTimes(1);
-    expect(await card(130)).toMatchObject({ handed: false, status: null });
+    expect(await card(130)).toMatchObject({ phase: "Backlog", status: null });
     // and an undelivered Push has nothing to put back
     set.mockClear();
     await post(`/api/cards/${B}/40/start`, {});
@@ -250,7 +250,7 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     expect((await post("/api/coordinator/start", { repo: B, numbers: [40, 21] })).status).toBe(200);
     expect([await status(B, 40), await status(B, 21)]).toEqual(["Todo", "Todo"]);
     const cards = (await view()).cards.filter((c) => c.repo === B && [40, 21].includes(c.number));
-    expect(cards.map((c) => c.handed)).toEqual([true, true]);
+    expect(cards.map((c) => c.phase)).toEqual(["Todo", "Todo"]);
 
     await source.setStatus(B, 40, "Backlog");
     await source.setStatus(B, 21, "Backlog");
@@ -289,22 +289,22 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     expect([await status(B, 40), await status(B, 21)]).toEqual(["Backlog", null]);
   });
 
-  it("re-steering a handed Card writes the status with the labels; hold and release leaves it ready to hand again", async () => {
+  it("a move out of Todo writes the status with the labels; Hand to agent stages it again (#57)", async () => {
     await post("/api/cards/acme/app/132/labels", { add: ["on-hold"], remove: [], status: "Backlog" });
-    expect(await card(132)).toMatchObject({ handed: false, status: "Backlog", onHold: true });
+    expect(await card(132)).toMatchObject({ phase: "Backlog", status: "Backlog", onHold: true });
     await post("/api/cards/acme/app/132/labels", { add: [], remove: ["on-hold"] });
-    expect(await card(132)).toMatchObject({ handed: false, status: "Backlog", onHold: false });
+    expect(await card(132)).toMatchObject({ phase: "Backlog", status: "Backlog", onHold: false });
     expect(await status("acme/app", 132)).toBe("Backlog");
     // hand -> re-steer -> hand again
     await post("/api/cards/acme/app/132/start", {});
-    expect((await card(132)).handed).toBe(true);
+    expect((await card(132)).phase).toBe("Todo");
   });
 
   it("a label write without a status leaves the status alone; a bad status is refused before anything is written", async () => {
     const set = vi.spyOn(source, "setStatus");
     await post("/api/cards/acme/app/132/labels", { add: ["priority:1"], remove: [] });
     expect(set).not.toHaveBeenCalled();
-    expect((await card(132)).handed).toBe(true);
+    expect((await card(132)).phase).toBe("Todo");
     const labels = vi.spyOn(source, "addLabels");
     for (const status of [3, "", "  ", null, ["Backlog"]]) expect((await post("/api/cards/acme/app/132/labels", { add: ["x"], remove: [], status })).status, JSON.stringify(status)).toBe(400);
     expect(labels).not.toHaveBeenCalled();
@@ -314,7 +314,69 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     vi.spyOn(source, "setStatus").mockRejectedValue(new Error("boom"));
     const res = await post("/api/cards/acme/app/132/labels", { add: ["on-hold"], remove: [], status: "Backlog" });
     expect(res.status).toBe(500);
-    expect(await card(132)).toMatchObject({ onHold: true, status: "Todo", handed: false });
+    expect(await card(132)).toMatchObject({ onHold: true, status: "Todo", phase: "Backlog" });
+  });
+
+  it("a move to Todo stages: the status first, then the labels; nothing is pushed (#57)", async () => {
+    const order: string[] = [];
+    const real = { set: source.setStatus.bind(source), add: source.addLabels.bind(source), remove: source.removeLabel.bind(source) };
+    vi.spyOn(source, "setStatus").mockImplementation(async (...a) => (order.push(`status ${a[2]}`), real.set(...a)));
+    vi.spyOn(source, "addLabels").mockImplementation(async (...a) => (order.push(`add ${a[2].join()}`), real.add(...a)));
+    vi.spyOn(source, "removeLabel").mockImplementation(async (...a) => (order.push(`remove ${a[2]}`), real.remove(...a)));
+    expect((await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" })).status).toBe(200);
+    expect(order).toEqual(["status Todo", "add needs-spec", "remove inbox"]);
+    expect(await card(101)).toMatchObject({ phase: "Todo", status: "Todo", inbox: false, nextStep: "specify" });
+    expect(pusher.sent).toEqual([]);
+    // and back to Backlog: labels first, then the status
+    order.length = 0;
+    await post("/api/cards/acme/app/101/labels", { add: [], remove: [], status: "Backlog" });
+    expect(order).toEqual(["status Backlog"]);
+    expect(await card(101)).toMatchObject({ phase: "Backlog", status: "Backlog" });
+  });
+
+  it("a move to Todo in a repo without statuses is refused before any label is written (#57)", async () => {
+    vi.spyOn(source, "setStatus").mockResolvedValue(false);
+    const labels = vi.spyOn(source, "addLabels");
+    const res = await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" });
+    expect(res.status).toBe(409);
+    expect((await res.json()).error).toBe("acme/app has no issue status: use Hand to agent");
+    expect(labels).not.toHaveBeenCalled();
+    expect(await card(101)).toMatchObject({ phase: "Backlog", inbox: true, status: null });
+  });
+
+  it("a stage whose label write fails puts the previous status back: GitHub and the Board stay unstaged (#58 review)", async () => {
+    const statuses: string[] = [];
+    const real = source.setStatus.bind(source);
+    vi.spyOn(source, "setStatus").mockImplementation(async (...a) => (statuses.push(a[2]), real(...a)));
+    vi.spyOn(source, "addLabels").mockRejectedValueOnce(new Error("GitHub 502"));
+    // an Inbox Card without a status: it goes back to the unstaged status (a status cannot be cleared)
+    const res = await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" });
+    expect(res.status).toBe(500);
+    expect(statuses).toEqual(["Todo", "Backlog"]);
+    expect(await card(101)).toMatchObject({ phase: "Backlog", status: "Backlog", inbox: true });
+    // a Card that had a status gets that one back; a removeLabel failure counts the same
+    statuses.length = 0;
+    await source.setStatus("acme/app", 103, "Backlog");
+    await board.refreshAll(false);
+    statuses.length = 0;
+    vi.spyOn(source, "removeLabel").mockRejectedValueOnce(new Error("GitHub 502"));
+    expect((await post("/api/cards/acme/app/103/labels", { add: [], remove: ["needs-spec"], status: "Todo" })).status).toBe(500);
+    expect(statuses).toEqual(["Todo", "Backlog"]);
+    expect((await card(103)).status).toBe("Backlog");
+    // the status cannot go back either: the answer names both, and the Board shows the staged status GitHub holds
+    vi.spyOn(source, "addLabels").mockRejectedValueOnce(new Error("GitHub 502"));
+    vi.spyOn(source, "setStatus").mockImplementation(async (...a) => {
+      if (a[2] === "Backlog") throw new Error("GitHub 503");
+      return real(...a);
+    });
+    const both = await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" });
+    expect(both.status).toBe(500);
+    expect((await both.json()).error).toBe("GitHub 502; acme/app#101 keeps the status Todo: GitHub 503");
+    expect((await card(101)).status).toBe("Todo");
+    vi.spyOn(source, "setStatus").mockImplementation(real);
+    // and a later stage that works still stages
+    expect((await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" })).status).toBe(200);
+    expect(await card(101)).toMatchObject({ phase: "Todo", status: "Todo" });
   });
 
   it("a status changed on GitHub reaches the Board with the next poll", async () => {

@@ -34,7 +34,7 @@ test("the Phase reads as a five-segment track with the current Phase named; it i
   const phase = detail(page).getByTestId("phase");
   await expect(phase).toHaveText("Phase: UX Design"); // "Phase: " is there for screen readers only
   await expect(phase.locator(".sr-only")).toHaveText("Phase:");
-  await expect(phase).toHaveAttribute("title", "Phase 3 of 5: Inbox, Backlog, UX Design, Build, Done");
+  await expect(phase).toHaveAttribute("title", "Phase 3 of 5: Backlog, Todo, UX Design, Build, Done");
   await expect(phase.locator(".phase-track i")).toHaveCount(5);
   await expect(phase.locator('.phase-track i[data-state="past"]')).toHaveCount(2);
   await expect(phase.locator('.phase-track i[data-state="now"]')).toHaveCount(1);
@@ -217,7 +217,8 @@ test("states: a Backlog Card is one line with its Next step and Hand to agent; a
   await expect(row).toContainText("Next step: build");
   await expect(row.getByRole("button", { name: /Hand to agent/ })).toBeVisible();
   await row.getByRole("button", { name: /Hand to agent/ }).click();
-  await expect(detail(page).getByTestId("handed")).toContainText("Handed to the coordinator");
+  await expect(detail(page).getByTestId("staged")).toHaveText("Staged in Todo"); // a Todo Card: the same line says so (#57)
+  await expect(row.getByRole("button", { name: /^Start/ })).toBeVisible();
 
   await open(page, 108);
   await expect(detail(page).getByTestId("panel-look")).toBeVisible();

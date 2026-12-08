@@ -131,7 +131,7 @@ export function createApp({ board, source, store, pusher, pages, version, instan
   }
 
   /**
-   * "Hand to agent" on GitHub (#18): the issues get the workflow's handed status before `send` (a Push, a coordinator start) runs, so a failed
+   * "Hand to agent" on GitHub (#18): the issues get the workflow's staged status (Todo, #57) before `send` (a Push, a coordinator start) runs, so a failed
    * write stops before anything is sent (a Push cannot be taken back). When `send` throws or what it returns did not arrive, each status goes
    * back to what it was (the unhanded status when there was none: a status cannot be cleared). `restoreError`: why that last write failed.
    */
@@ -141,12 +141,12 @@ export function createApp({ board, source, store, pusher, pages, version, instan
     const restore = async () => {
       const errors: string[] = [];
       for (const { n, before } of set) {
-        const back = before ?? cfg.unhandedStatus;
+        const back = before ?? cfg.unstagedStatus;
         try {
           await source.setStatus(repo, n, back);
           board.patch(repo, n, (i) => (i.status = back));
         } catch (e) {
-          errors.push(`${repo}#${n} keeps the status ${cfg.handedStatus}: ${e instanceof Error ? e.message : String(e)}`);
+          errors.push(`${repo}#${n} keeps the status ${cfg.stagedStatus}: ${e instanceof Error ? e.message : String(e)}`);
         }
       }
       return errors.length ? errors.join("; ") : null;
@@ -155,13 +155,14 @@ export function createApp({ board, source, store, pusher, pages, version, instan
     try {
       for (const n of numbers) {
         const before = board.rawIssue(repo, n)?.status ?? null;
-        if (before === cfg.handedStatus) continue;
+        // already staged (a Todo Card that is started, #57): nothing to set, so nothing is put back when the Push does not arrive
+        if (before === cfg.stagedStatus) continue;
         // Start coordinator never undoes itself: a Card that has started work keeps that status
         if (keepStarted && before !== null && cfg.startedStatuses.includes(before)) continue;
         // false: the repo offers no such status, the hand-over goes on without one
-        if (await source.setStatus(repo, n, cfg.handedStatus)) {
+        if (await source.setStatus(repo, n, cfg.stagedStatus)) {
           set.push({ n, before });
-          board.patch(repo, n, (i) => (i.status = cfg.handedStatus));
+          board.patch(repo, n, (i) => (i.status = cfg.stagedStatus));
         }
       }
       result = await send();
@@ -215,11 +216,34 @@ export function createApp({ board, source, store, pusher, pages, version, instan
     const { add = [], remove = [], status } = await c.req.json<{ add?: unknown; remove?: unknown; status?: unknown }>();
     if (!isStringArray(add) || !isStringArray(remove)) return bad(c, "add and remove must be label names");
     if (status !== undefined && (typeof status !== "string" || !status.trim())) return bad(c, "status must be a status name");
-    if (add.length) await source.addLabels(c.var.repo, c.var.n, add);
-    for (const l of remove) await source.removeLabel(c.var.repo, c.var.n, l);
+    // a move to Todo stages the Card (#57): the status first, so a repo without statuses refuses the move before any label is written
+    const stage = status === board.workflow.stagedStatus;
+    const before = board.rawIssue(c.var.repo, c.var.n)?.status ?? null;
+    if (stage) {
+      if (!(await source.setStatus(c.var.repo, c.var.n, status))) return c.json({ error: `${c.var.repo} has no issue status: use Hand to agent` }, 409);
+      board.patch(c.var.repo, c.var.n, (i) => (i.status = status));
+    }
+    try {
+      if (add.length) await source.addLabels(c.var.repo, c.var.n, add);
+      for (const l of remove) await source.removeLabel(c.var.repo, c.var.n, l);
+    } catch (e) {
+      // a stage whose labels did not get written is no stage: the status goes back too, so GitHub matches the move the page rolls back
+      // (the unstaged status when there was none: a status cannot be cleared; as `handOver` does)
+      if (stage && before !== status) {
+        const back = before ?? board.workflow.unstagedStatus;
+        try {
+          await source.setStatus(c.var.repo, c.var.n, back);
+          board.patch(c.var.repo, c.var.n, (i) => (i.status = back));
+        } catch (r) {
+          const why = (x: unknown) => (x instanceof Error ? x.message : String(x));
+          throw new Error(`${why(e)}; ${c.var.repo}#${c.var.n} keeps the status ${status}: ${why(r)}`);
+        }
+      }
+      throw e;
+    }
     board.patch(c.var.repo, c.var.n, (i) => (i.labels = [...new Set([...i.labels.filter((l) => !remove.includes(l)), ...add])]));
-    // a re-steered Card that was handed: its status goes back with the labels (after them, so a failure here leaves the labels shown as written)
-    if (status !== undefined && (await source.setStatus(c.var.repo, c.var.n, status))) board.patch(c.var.repo, c.var.n, (i) => (i.status = status));
+    // a move out of Todo: its status goes back with the labels (after them, so a failure here leaves the labels shown as written)
+    if (!stage && status !== undefined && (await source.setStatus(c.var.repo, c.var.n, status))) board.patch(c.var.repo, c.var.n, (i) => (i.status = status));
     return c.json({ ok: true });
   });
 
@@ -268,7 +292,7 @@ export function createApp({ board, source, store, pusher, pages, version, instan
     if (!Array.isArray(numbers) || !numbers.length || !numbers.every(isIssueNumber)) return bad(c, "numbers must be issue numbers");
     const path = store.state.repoPaths[repo] ?? (await pusher.knownPaths())[repo];
     if (!path) return c.json({ error: `No local checkout known for ${repo}. Set its path in Settings.` }, 400);
-    // it starts with these numbers, so they count as handed
+    // it starts with these numbers, so they are staged (a Card already in Todo keeps it)
     await handOver(repo, numbers, () => pusher.startCoordinator(repo, path, numbers, board.workflow.coordinatorCommand), () => true, true);
     return c.json({ ok: true });
   });

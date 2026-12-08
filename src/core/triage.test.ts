@@ -4,7 +4,7 @@ import { DEFAULT_WORKFLOW as cfg } from "./config.ts";
 import { demoIssues } from "./fixtures.ts";
 import { boardOrder } from "./card.ts";
 import type { RawIssue } from "./types.ts";
-import { handNotice, invertChange, moveNotice, planMove, startNotice, planTriage, relabel, skipReason, startRequests, triageLabels } from "./triage.ts";
+import { handNotice, invertChange, moveNotice, moveRefusal, planMove, sendNotice, startNotice, planTriage, relabel, skipReason, startRequests, triageLabels } from "./triage.ts";
 
 const now = Date.parse("2026-11-04T12:00:00Z");
 const card = (n: number) => buildCard(demoIssues(now).find((i) => i.number === n && i.repo === "acme/app")!, cfg, null);
@@ -26,8 +26,8 @@ describe("next step", () => {
 });
 
 describe("next step with a custom Inbox label", () => {
-  const custom = { ...cfg, phaseRules: cfg.phaseRules.map((r) => (r.phase === "Inbox" && r.when.anyLabel ? { ...r, when: { anyLabel: ["triage"] } } : r)) };
-  it("removes the Inbox label from the Phase rules, not a literal inbox", () => {
+  const custom = { ...cfg, inboxLabels: ["triage"] };
+  it("removes the Inbox label from the config, not a literal inbox", () => {
     const inInbox = { ...card(101), labels: ["triage"] };
     expect(triageLabels({ kind: "next", step: "specify" }, inInbox, custom)).toEqual({ add: ["needs-spec"], remove: ["triage"] });
     expect(planMove([inInbox], "Backlog", custom).steps[0]!.change).toEqual({ add: ["needs-spec"], remove: ["triage"] });
@@ -73,7 +73,7 @@ describe("relabel (optimistic)", () => {
     const c = card(101);
     const change = triageLabels({ kind: "next", step: "specify" }, c, cfg);
     expect(relabel(c, change, cfg)).toMatchObject({ phase: "Backlog", nextStep: "specify", onHold: false, labels: ["needs-spec"] });
-    expect(relabel(c, { add: ["on-hold"], remove: [] }, cfg)).toMatchObject({ phase: "Inbox", onHold: true });
+    expect(relabel(c, { add: ["on-hold"], remove: [] }, cfg)).toMatchObject({ phase: "Backlog", inbox: true, onHold: true });
   });
   it("matches what buildCard derives from the same labels", () => {
     const c = card(101);
@@ -106,8 +106,8 @@ describe("priority (read only)", () => {
 
 describe("fog (needs direction)", () => {
   const fog = () => card(116);
-  it("derives from the label: stays in Inbox, no Next step", () => {
-    expect(fog()).toMatchObject({ fog: true, phase: "Inbox", nextStep: null });
+  it("derives from the label: stays in the Inbox group, no Next step", () => {
+    expect(fog()).toMatchObject({ fog: true, phase: "Backlog", inbox: true, nextStep: null });
   });
   it("toggles the fog label on an Inbox Card; a set clears only when every Card has it", () => {
     expect(triageLabels({ kind: "fog" }, card(101), cfg)).toEqual({ add: ["needs-direction"], remove: [] });
@@ -119,7 +119,7 @@ describe("fog (needs direction)", () => {
     expect(skipReason({ kind: "fog" }, card(103))).toBe("Backlog");
     expect(skipReason({ kind: "fog" }, card(108))).toBe("Done");
     const backlogFog = buildCard({ ...demoIssues(now).find((i) => i.number === 103 && i.repo === "acme/app")!, labels: ["needs-spec", "needs-direction"] }, cfg, null);
-    expect(backlogFog).toMatchObject({ phase: "Backlog", fog: true });
+    expect(backlogFog).toMatchObject({ phase: "Backlog", fog: true, inbox: true });
     expect(skipReason({ kind: "fog" }, backlogFog)).toBeNull();
     expect(planTriage({ kind: "fog" }, [backlogFog], cfg).steps.map((s) => s.change)).toEqual([{ add: [], remove: ["needs-direction"] }]);
     // with a Backlog Card that has no mark, nothing is marked there: that one is skipped, the marked one is cleared
@@ -134,7 +134,7 @@ describe("fog (needs direction)", () => {
     expect(skipReason({ kind: "hand" }, fog())).toBe("needs direction");
   });
   it("relabel shows the chip at once", () => {
-    expect(relabel(card(101), { add: ["needs-direction"], remove: [] }, cfg)).toMatchObject({ fog: true, nextStep: null, phase: "Inbox" });
+    expect(relabel(card(101), { add: ["needs-direction"], remove: [] }, cfg)).toMatchObject({ fog: true, nextStep: null, phase: "Backlog", inbox: true });
   });
 });
 
@@ -174,68 +174,59 @@ describe("handed to the coordinator", () => {
     // released, it can be handed again; the hold itself stays a toggle on a held Card
     expect(skipReason({ kind: "hold" }, held("on-hold"))).toBeNull();
   });
-  it("is the status Todo, and counts only while the Card is open in Backlog and not on hold", () => {
-    expect(handed().handed).toBe(true);
-    expect(card(103).handed).toBe(false);
-    expect(buildCard(issue({ status: null }), cfg, null).handed).toBe(false);
-    expect(handed({ labels: ["needs-spec", "on-hold"] }).handed).toBe(false);
-    expect(handed({ labels: ["needs-spec", "phase:build"] }).handed).toBe(true); // a leftover phase label says nothing (#44)
-    expect(handed({ status: "In progress" }).handed).toBe(false); // work started
-    expect(handed({ labels: ["inbox"] }).handed).toBe(false);
-    expect(handed({ state: "closed", stateReason: "completed" }).handed).toBe(false);
-    expect(buildCard(issue({ status: "Queued" }), { ...cfg, handedStatus: "Queued" }, null).handed).toBe(true); // the name is configuration
+  it("a staged Card is in Todo only while it is open, not on hold and not needing direction (#57)", () => {
+    expect(handed().phase).toBe("Todo");
+    expect(card(103).phase).toBe("Backlog");
+    expect(handed({ labels: ["needs-spec", "on-hold"] }).phase).toBe("Backlog");
+    expect(handed({ labels: ["needs-spec", "phase:build"] }).phase).toBe("Todo"); // a leftover phase label says nothing (#44)
+    expect(handed({ status: "In progress" }).phase).toBe("Build"); // work started
+    expect(handed({ state: "closed", stateReason: "completed" }).phase).toBe("Done");
   });
-  it("merge holds (#41): a merge-held Card is not on hold, reads as handed and says Merge held", () => {
+  it("merge holds (#41): a merge-held Card is not on hold, stays in Todo and says Merge held", () => {
     for (const l of ["on-hold-after-spec", "do-not-merge"]) {
-      expect(handed({ labels: ["needs-spec", l] }), l).toMatchObject({ handed: true, onHold: false, mergeHeld: true });
-      expect(skipReason({ kind: "hand" }, handed({ labels: ["needs-spec", l] })), l).toBe("already handed");
-      expect(buildCard(issue({ labels: ["needs-spec", l] }), cfg, null), l).toMatchObject({ handed: false, onHold: false, mergeHeld: true });
+      expect(handed({ labels: ["needs-spec", l] }), l).toMatchObject({ phase: "Todo", onHold: false, mergeHeld: true });
+      expect(skipReason({ kind: "hand" }, handed({ labels: ["needs-spec", l] })), l).toBeNull();
+      expect(buildCard(issue({ labels: ["needs-spec", l] }), cfg, null), l).toMatchObject({ phase: "Backlog", onHold: false, mergeHeld: true });
     }
     // on-hold wins; with a merge hold too, the Card is on hold and says only that
-    expect(handed({ labels: ["needs-spec", "on-hold", "do-not-merge"] })).toMatchObject({ handed: false, onHold: true, mergeHeld: false });
+    expect(handed({ labels: ["needs-spec", "on-hold", "do-not-merge"] })).toMatchObject({ phase: "Backlog", onHold: true, mergeHeld: false });
     expect(card(103)).toMatchObject({ onHold: false, mergeHeld: false });
-    // the Board's own hold label is the stop; a default merge hold missing from a custom holdLabels list holds nothing
     const custom = { ...cfg, holdLabel: "parked", holdLabels: ["parked", "do-not-merge"] };
     expect(buildCard(issue({ labels: ["needs-spec", "parked"] }), custom, null)).toMatchObject({ onHold: true, mergeHeld: false });
     expect(buildCard(issue({ labels: ["needs-spec", "on-hold"] }), custom, null)).toMatchObject({ onHold: false, mergeHeld: false });
     expect(buildCard(issue({ labels: ["needs-spec", "do-not-merge"] }), custom, null)).toMatchObject({ onHold: false, mergeHeld: true });
   });
-  it("relabel derives both holds like buildCard (#41)", () => {
+  it("relabel derives both holds like buildCard (#41); a hold takes a staged Card out of Todo until it is released", () => {
     const c = handed();
-    expect(relabel(c, { add: ["do-not-merge"], remove: [] }, cfg)).toMatchObject({ onHold: false, mergeHeld: true, handed: true });
-    expect(relabel(c, { add: ["on-hold-after-spec"], remove: [] }, cfg)).toMatchObject({ onHold: false, mergeHeld: true, handed: true });
-    expect(relabel(c, { add: ["on-hold"], remove: [] }, cfg)).toMatchObject({ onHold: true, mergeHeld: false, handed: false });
+    expect(relabel(c, { add: ["do-not-merge"], remove: [] }, cfg)).toMatchObject({ onHold: false, mergeHeld: true, phase: "Todo" });
+    expect(relabel(c, { add: ["on-hold-after-spec"], remove: [] }, cfg)).toMatchObject({ onHold: false, mergeHeld: true, phase: "Todo" });
+    expect(relabel(c, { add: ["on-hold"], remove: [] }, cfg)).toMatchObject({ onHold: true, mergeHeld: false, phase: "Backlog", status: "Todo" });
     const both = { ...c, ...relabel(c, { add: ["on-hold", "do-not-merge"], remove: [] }, cfg) };
-    expect(relabel(both, { add: [], remove: ["on-hold"] }, cfg)).toMatchObject({ onHold: false, mergeHeld: true });
+    expect(relabel(both, { add: [], remove: ["on-hold"] }, cfg)).toMatchObject({ onHold: false, mergeHeld: true, phase: "Todo" });
   });
-  it("makes Hand to agent not applicable again, other actions unaffected", () => {
+  it("Hand to agent on a Todo Card sends it again (Start for one Card, D3); a hold still stops it", () => {
     const c = handed();
-    expect(skipReason({ kind: "hand" }, c)).toBe("already handed");
-    expect(skipReason({ kind: "hand" }, card(103))).toBeNull();
+    expect(skipReason({ kind: "hand" }, c)).toBeNull();
     expect(skipReason({ kind: "hold" }, c)).toBeNull();
-    const plan = planTriage({ kind: "hand" }, [c, { ...card(103), number: 104, key: "acme/app#104" }], cfg);
-    expect(plan.skipped.map((s) => [s.card.number, s.reason])).toEqual([[103, "already handed"]]);
-    expect(plan.steps.map((s) => s.card.number)).toEqual([104]);
+    expect(skipReason({ kind: "hand" }, handed({ labels: ["needs-spec", "on-hold"] }))).toBe("on hold");
   });
-  it("re-steering a handed Card takes the status back with the labels; other Cards and other actions carry no status", () => {
+  it("a Next step or a hold is no move: a staged Card keeps its status; moves to Backlog or Inbox take it back (#57)", () => {
     const c = handed();
-    expect(planTriage({ kind: "hold" }, [c], cfg).steps[0]!.change).toEqual({ add: ["on-hold"], remove: [], status: "Backlog" });
-    expect(planTriage({ kind: "next", step: "build" }, [c], cfg).steps[0]!.change).toEqual({ add: ["ready"], remove: ["needs-spec"], status: "Backlog" });
-    expect(planTriage({ kind: "hold" }, [card(103)], cfg).steps[0]!.change).toEqual({ add: ["on-hold"], remove: [] });
+    expect(planTriage({ kind: "hold" }, [c], cfg).steps[0]!.change).toEqual({ add: ["on-hold"], remove: [] });
+    expect(planTriage({ kind: "next", step: "build" }, [c], cfg).steps[0]!.change).toEqual({ add: ["ready"], remove: ["needs-spec"] });
     expect(planMove([c], "Inbox", cfg).steps[0]!.change).toEqual({ add: ["inbox"], remove: ["needs-spec"], status: "Backlog" });
     expect(planMove([c], "Backlog", cfg, "design").steps[0]!.change).toEqual({ add: ["needs-design"], remove: ["needs-spec"], status: "Backlog" });
+    expect(planMove([c], "Backlog", cfg).steps[0]!.change).toEqual({ add: [], remove: [], status: "Backlog" });
     expect(planMove([card(103)], "Inbox", cfg).steps[0]!.change).toEqual({ add: ["inbox"], remove: ["needs-spec"] });
-    expect(planTriage({ kind: "hold" }, [c], { ...cfg, unhandedStatus: "Parked" }).steps[0]!.change.status).toBe("Parked");
+    expect(planMove([c], "Backlog", { ...cfg, unstagedStatus: "Parked" }).steps[0]!.change.status).toBe("Parked");
+    // a staged Card on hold reads as Backlog; moving it to Backlog unstages it for good
+    const held = handed({ labels: ["needs-spec", "on-hold"] });
+    expect(planMove([held], "Backlog", cfg).steps[0]!.change).toEqual({ add: [], remove: [], status: "Backlog" });
   });
-  it("relabel shows the re-steered Card at once: no longer handed, and handed again only by a new hand-over", () => {
-    const c = handed();
-    const held = { ...c, ...relabel(c, planTriage({ kind: "hold" }, [c], cfg).steps[0]!.change, cfg) };
-    expect(held).toMatchObject({ handed: false, status: "Backlog", onHold: true });
-    const released = { ...held, ...relabel(held, planTriage({ kind: "hold" }, [held], cfg).steps[0]!.change, cfg) };
-    expect(released).toMatchObject({ handed: false, status: "Backlog", onHold: false });
-    expect(skipReason({ kind: "hand" }, released)).toBeNull();
-    // an Undo of a move puts the labels back, not the handed status
-    expect(invertChange({ add: ["inbox"], remove: ["needs-spec"], status: "Backlog" })).toEqual({ add: ["needs-spec"], remove: ["inbox"] });
+  it("Undo of a move puts the labels and the status back", () => {
+    expect(invertChange({ add: ["inbox"], remove: ["needs-spec"], status: "Backlog" }, { status: "Todo" }, cfg)).toEqual({ add: ["needs-spec"], remove: ["inbox"], status: "Todo" });
+    expect(invertChange({ add: [], remove: [], status: "Todo" }, { status: null }, cfg)).toEqual({ add: [], remove: [], status: "Backlog" });
+    expect(invertChange({ add: ["inbox"], remove: [] })).toEqual({ add: [], remove: ["inbox"] });
   });
   it("names handed, undelivered and failed Cards in one notice", () => {
     const a = card(103);
@@ -300,16 +291,31 @@ describe("planMove", () => {
     const held = { ...card(103), labels: ["needs-spec", "on-hold", "priority:2"] };
     expect(planMove([held], "Inbox", cfg).steps[0]!.change).toEqual({ add: ["inbox"], remove: ["needs-spec"] });
     const relabelled = relabel(held, planMove([held], "Inbox", cfg).steps[0]!.change, cfg);
-    expect(relabelled).toMatchObject({ phase: "Inbox", nextStep: null, onHold: true, priority: 2 });
+    expect(relabelled).toMatchObject({ phase: "Backlog", inbox: true, nextStep: null, onHold: true, priority: 2 });
   });
   it("Inbox Cards are already in Inbox", () => {
     expect(planMove([card(101)], "Inbox", cfg).same.map((c) => c.number)).toEqual([101]);
   });
-  it("reads the Inbox label from the Phase rules, never a literal", () => {
-    const custom = { ...cfg, phaseRules: cfg.phaseRules.map((r) => (r.phase === "Inbox" && r.when.anyLabel ? { ...r, when: { anyLabel: ["triage"] } } : r)) };
-    expect(planMove([card(103)], "Inbox", custom).steps[0]!.change).toEqual({ add: ["triage"], remove: ["needs-spec"] });
-    const none = { ...cfg, phaseRules: cfg.phaseRules.filter((r) => !(r.phase === "Inbox" && r.when.anyLabel)) };
-    expect(planMove([card(103)], "Inbox", none).skipped).toEqual([{ card: card(103), reason: "no Inbox label in the Phase rules" }]);
+  it("reads the Inbox label from the config, never a literal", () => {
+    expect(planMove([card(103)], "Inbox", { ...cfg, inboxLabels: ["triage"] }).steps[0]!.change).toEqual({ add: ["triage"], remove: ["needs-spec"] });
+    expect(planMove([card(103)], "Inbox", { ...cfg, inboxLabels: [] }).skipped).toEqual([{ card: card(103), reason: "no Inbox label in the workflow" }]);
+  });
+  it("stages Backlog Cards in Todo: the status Todo, a Card from the Inbox group triaged on the way (#57)", () => {
+    expect(steps(planMove([card(103)], "Todo", cfg))).toEqual([[103, { add: [], remove: [], status: "Todo" }]]);
+    expect(steps(planMove([card(101)], "Todo", cfg))).toEqual([[101, { add: ["needs-spec"], remove: ["inbox"], status: "Todo" }]]);
+    expect(steps(planMove([card(101)], "Todo", cfg, "build"))).toEqual([[101, { add: ["ready"], remove: ["inbox"], status: "Todo" }]]);
+    const staged = buildCard({ ...demoIssues(now).find((i) => i.number === 103 && i.repo === "acme/app")!, status: "Todo" }, cfg, null);
+    expect(planMove([staged], "Todo", cfg).same).toEqual([staged]);
+    expect(relabel(card(101), planMove([card(101)], "Todo", cfg).steps[0]!.change, cfg)).toMatchObject({ phase: "Todo", inbox: false, nextStep: "specify", status: "Todo" });
+  });
+  it("refuses to stage a Card on hold or needing direction, and Cards agents own, with the reason (#57)", () => {
+    const held = { ...card(103), labels: ["needs-spec", "on-hold"] };
+    const plan = planMove([held, card(116), card(106), card(108)], "Todo", cfg);
+    expect(plan.skipped.map((s) => [s.card.number, s.reason])).toEqual([[103, "on hold: release it first"], [116, "needs direction: set the direction first"], [106, "Build"], [108, "Done"]]);
+    expect(moveRefusal(planMove([held], "Todo", cfg), "Todo")).toBe("On hold: release it first");
+    expect(moveRefusal(planMove([card(116)], "Todo", cfg), "Todo")).toBe("Needs direction: set the direction first");
+    expect(moveRefusal(planMove([card(106), card(108)], "Todo", cfg), "Todo")).toBe("Not applicable: Build, Done");
+    expect(moveRefusal(planMove([card(103)], "Backlog", cfg), "Backlog")).toBe("Already in Backlog");
   });
   it("a Next step the config has no lane label for moves nothing", () => {
     const custom = { ...cfg, nextStep: { "step:spec": "specify" as const } };
@@ -324,8 +330,14 @@ describe("moveNotice", () => {
   it("names the count, the Phase and the resulting Next steps", () => {
     const plan = planMove([card(101), card(103)], "Backlog", cfg, "build");
     expect(moveNotice(plan, "Backlog", cfg, [])).toBe("Moved 2 Cards to Backlog (Build)");
-    const mixed = planMove([card(101), { ...card(103), labels: ["inbox", "ready"], nextStep: "build" as const, phase: "Inbox" as const }], "Backlog", cfg);
+    const mixed = planMove([card(101), { ...card(103), labels: ["inbox", "ready"], nextStep: "build" as const, inbox: true }], "Backlog", cfg);
     expect(moveNotice(mixed, "Backlog", cfg, [])).toBe("Moved 2 Cards to Backlog (Specify, Build)");
+  });
+  it("staging and unstaging say so (#57)", () => {
+    expect(moveNotice(planMove([card(103)], "Todo", cfg), "Todo", cfg, [])).toBe("Staged app#103 in Todo");
+    expect(moveNotice(planMove([card(101), card(103)], "Todo", cfg), "Todo", cfg, [])).toBe("Staged 2 Cards in Todo");
+    const staged = buildCard({ ...demoIssues(now).find((i) => i.number === 103 && i.repo === "acme/app")!, status: "Todo" }, cfg, null);
+    expect(moveNotice(planMove([staged], "Backlog", cfg), "Backlog", cfg, [])).toBe("Moved app#103 back to Backlog");
   });
   it("one Card is named by repo and number", () => {
     expect(moveNotice(planMove([card(101)], "Backlog", cfg), "Backlog", cfg, [])).toBe("Moved app#101 to Backlog (Specify)");
@@ -336,5 +348,19 @@ describe("moveNotice", () => {
     expect(moveNotice(plan, "Backlog", cfg, [])).toBe("Moved app#101 to Backlog (Specify), 1 skipped (Build), 1 already in Backlog");
     expect(moveNotice(plan, "Backlog", cfg, ["boom"])).toBe("Nothing moved, 1 skipped (Build), 1 already in Backlog, 1 failed: boom");
     expect(moveNotice(planMove([card(103)], "Backlog", cfg), "Backlog", cfg, [])).toBe("Already in Backlog");
+  });
+});
+
+describe("sendNotice (Start N, #57)", () => {
+  const a = card(103);
+  const b = { ...card(103), repo: "acme/other", number: 7, key: "acme/other#7" };
+  const c = { ...card(103), number: 8, key: "acme/app#8" };
+  it("names the Cards sent, and what did not reach a coordinator", () => {
+    expect(sendNotice([a, c], [])).toBe("Sent 2 Cards to the coordinator (#103 #8)");
+    expect(sendNotice([a], [])).toBe("Sent 1 Card to the coordinator (#103)");
+    expect(sendNotice([a], [b])).toBe("Sent 1 Card to the coordinator (#103); 1 Card not sent: no Orca Run found for other");
+    expect(sendNotice([], [a, b])).toBe("2 Cards not sent: no Orca Run found for app, other");
+    expect(sendNotice([], [], ["app#103: boom"], [{ card: a, reason: "Orca down" }])).toBe("1 Card not sent (Orca down); 1 failed: app#103: boom");
+    expect(sendNotice([], [])).toBe("Nothing to send");
   });
 });

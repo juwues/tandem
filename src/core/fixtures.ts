@@ -490,8 +490,10 @@ export function demoIssues(now = Date.now()): RawIssue[] {
     issue(A, 130, "Hand demo: delivered", { now, ageH: 15, labels: ["ready"], body: "Hand this one to the coordinator." }),
     issue(A, 131, "Hand demo: failing Push", { now, ageH: 16, labels: ["ready"], body: "Its Push fails once." }),
     issue(B, 40, "Hand demo: no coordinator", { now, ageH: 17, labels: ["ready"], body: "No coordinator runs for this repo." }),
-    // native issue status (#18): Todo = handed and not started yet; started work is In progress (agent-workflow writes no phase labels, #44); the others have none and sit where their lane labels put them
-    issue(A, 132, "Hand demo: handed earlier", { now, ageH: 18, labels: ["ready"], status: "Todo", body: "Handed to the coordinator before this page was opened: the status on GitHub says so." }),
+    // native issue status (#18, #57): Todo = staged for pickup (the Todo column); started work is In progress (agent-workflow writes no phase labels, #44); the others have none and sit where their lane labels put them
+    issue(A, 132, "Hand demo: handed earlier", { now, ageH: 18, labels: ["ready"], status: "Todo", body: "Staged in Todo before this page was opened: the status on GitHub says so." }),
+    // staged, then held: it reads as Backlog until the hold is released (#57)
+    issue(A, 133, "Staged demo: on hold", { now, ageH: 19, labels: ["ready", "on-hold"], status: "Todo", body: "Staged in Todo, then held." }),
     // agents at work, in every activity state (their log lines come from the fixture source's `fixtureActivity`)
     // in Build by its status alone
     issue(A, 112, "Undo for deleted tasks", { now, ageH: 3, labels: ["ready"], status: "In progress", body: "Undo a delete for 10 seconds." }),
@@ -503,6 +505,8 @@ export function demoIssues(now = Date.now()): RawIssue[] {
       comments: [comment(requestBody("D1", "Where does the banner go?\n- A: top\n- B: bottom\nRecommendation: A (confidence high)"), ago(now, 4)), comment("A", ago(now, 1))],
     }),
     issue(A, 114, "Bulk edit tags", { now, ageH: 12, labels: ["ready", "on-hold"], status: "In progress", body: "Edit tags of many tasks at once." }),
+    // a sprint tracker (agent-workflow reference/sprint.md): label `sprint`, no lane label, no status; it reads as running Build work, not Inbox (#57)
+    issue(A, 134, "Sprint 2026-11-04: #106 #132", { now, ageH: 20, labels: ["sprint"], body: "<!-- sprint-tracker -->\nIntegration branch: `next`\n\n| Issue | State | PRs |\n| --- | --- | --- |\n| #106 Edit tasks | testing | #210 |\n| #132 Staged demo | building | |" }),
     // Move demo (#19): Cards for the multi-select and move specs; Inbox Cards sit above the older ones (newest first)
     // Shortcut overview E2E (shortcuts.spec.ts owns 180-181): the palette picks on a PR approval and on two agent decisions, both only drafts (nothing is sent)
     issue(A, 180, "Shortcuts demo: PR approval", {

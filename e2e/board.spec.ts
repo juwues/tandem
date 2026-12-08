@@ -196,15 +196,17 @@ test("react to a design round with the keyboard gallery", async ({ page }) => {
   await expect(toast(page, "Feedback given")).toBeVisible();
 });
 
-test("board shows the five Phases and capture lands in the Inbox", async ({ page }) => {
+test("board shows the five Phases (GitHub's statuses, #57) and capture lands in the Inbox group atop Backlog", async ({ page }) => {
   await page.goto("/");
   await page.getByRole("button", { name: "Board", exact: true }).click();
-  for (const p of ["Inbox", "Backlog", "UX Design", "Build", "Done"]) await expect(page.getByTestId(`column-${p}`)).toBeVisible();
+  for (const p of ["Backlog", "Todo", "UX Design", "Build", "Done"]) await expect(page.getByTestId(`column-${p}`)).toBeVisible();
+  await expect(page.getByTestId("column-Inbox")).toHaveCount(0);
+  await expect(page.locator(".board > .column .column-head")).toHaveText([/^Backlog/, /^Todo/, /^UX Design/, /^Build/, /^Done/]);
   await expect(page.getByTestId("board")).toBeVisible();
   await page.keyboard.press("c");
   await page.getByPlaceholder("Title").fill("Idea from E2E");
   await page.keyboard.press("Enter");
-  await expect(page.getByTestId("column-Inbox")).toContainText("Idea from E2E");
+  await expect(page.getByTestId("column-Backlog").getByTestId("inbox-group")).toContainText("Idea from E2E");
 });
 
 test("command palette jumps to a Card", async ({ page }) => {

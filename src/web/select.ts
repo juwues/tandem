@@ -12,10 +12,17 @@ export const keyFocus: { key: string | null } = { key: null };
 /** The Card a shift-click ranges from: the last plain or cmd/ctrl click (else the open Card). */
 let anchor: string | null = null;
 
-/** A Phase's Cards in screen order: Board order, lane by lane when the Board is grouped by repo; Cards in a collapsed lane are not on screen (#36). */
+/**
+ * A Phase's Cards in screen order: Board order, lane by lane when the Board is grouped by repo; Cards in a collapsed lane are not on screen (#36).
+ * Backlog shows its Inbox group first in each lane, and not at all while the group is closed (#57).
+ */
 function column(cards: Card[], phase: Phase) {
-  const lanes = laneView(useStore.getState());
-  return cards.filter((c) => c.phase === phase && !lanes?.collapsed[c.repo]).sort(laneOrder(lanes?.repos ?? null));
+  const s = useStore.getState();
+  const lanes = laneView(s);
+  const order = laneOrder(lanes?.repos ?? null);
+  const repoAt = (c: Card) => (lanes ? lanes.repos.indexOf(c.repo) : 0);
+  const shown = cards.filter((c) => c.phase === phase && !lanes?.collapsed[c.repo] && !(phase === "Backlog" && c.inbox && !s.inboxOpen));
+  return shown.sort((a, b) => (phase === "Backlog" ? repoAt(a) - repoAt(b) || Number(!!b.inbox) - Number(!!a.inbox) : 0) || order(a, b));
 }
 
 /** Keys of the Cards from `from` to `to` within `list` (a column, a list group), both included; null when either is not in it. */

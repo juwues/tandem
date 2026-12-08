@@ -34,6 +34,7 @@ export { draftKey } from "../core/drafts.ts";
 const NO_DAYS: Record<string, boolean> = {};
 const NO_LANES: Record<string, boolean> = {};
 const LANES_KEY = "tandem.lanes";
+const INBOX_KEY = "tandem.inboxOpen";
 
 /** What the developer is told after an action. `setNotice` keeps the latest one here and shows it as a toast (`notices.ts`); the toast stack, its Undo and ⌘Z live in `ui/Toast.tsx`. */
 export interface PushNotice {
@@ -105,6 +106,12 @@ interface State {
   setLanes: (on: boolean) => void;
   collapsedLanes: Record<string, boolean>;
   toggleLane: (repo: string) => void;
+  /** the Backlog column's "Inbox N" group is open (#57): open by default, remembered in the browser; one for every lane */
+  inboxOpen: boolean;
+  setInboxOpen: (open: boolean) => void;
+  /** "Start N" runs (its Pushes are in flight): the button and the palette entry wait, so a double click sends once */
+  starting: boolean;
+  setStarting: (on: boolean) => void;
   /** card key -> patch applied over the server's card until the next snapshot that reflects the write */
   pending: Record<string, Partial<Card>>;
   notice: PushNotice | null;
@@ -241,6 +248,21 @@ export const useStore = create<State>((set) => ({
     } catch {}
     set({ lanes });
   },
+  inboxOpen: (() => {
+    try {
+      return localStorage.getItem(INBOX_KEY) !== "0";
+    } catch {
+      return true;
+    }
+  })(),
+  setInboxOpen: (inboxOpen) => {
+    try {
+      localStorage.setItem(INBOX_KEY, inboxOpen ? "1" : "0");
+    } catch {}
+    set({ inboxOpen });
+  },
+  starting: false,
+  setStarting: (starting) => set({ starting }),
   collapsedLanes: NO_LANES,
   toggleLane: (repo) => set((s) => ({ collapsedLanes: { ...s.collapsedLanes, [repo]: !s.collapsedLanes[repo] } })),
   pending: {},

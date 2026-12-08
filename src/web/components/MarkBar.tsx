@@ -3,12 +3,12 @@ import { showsCards, useCards, useStore } from "../store.ts";
 import { markSelectionSeen, unseenLooks } from "../seen.ts";
 import { keyOf } from "../keys.ts";
 import { Btn } from "./bits.tsx";
-import { MOVE_ENTRIES, TRIAGE_ENTRIES, actionBlocked, moveBlocked, runMove, runTriage } from "../triage.ts";
+import { TRIAGE_ENTRIES, actionBlocked, moveBlocked, moveEntry, runMove, runTriage } from "../triage.ts";
 
 const entry = (id: string) => TRIAGE_ENTRIES.find((e) => e.id === id)!;
 const STEPS: NextStep[] = ["design", "specify", "build"];
 
-/** The Selection bar: the selected Cards and what to do with them (move between Inbox and Backlog, hold, hand to an agent). */
+/** The Selection bar: the selected Cards and what to do with them (move to Backlog, Todo or the Inbox, hold, hand to an agent). */
 export function MarkBar() {
   const cards = useCards();
   const marked = useStore((s) => s.marked);
@@ -20,8 +20,9 @@ export function MarkBar() {
   const onCards = useStore((s) => showsCards(s.view));
   const targets = cards.filter((c) => marked.includes(c.key));
   if (!onCards || !targets.length || !cfg) return null; // Settings lists no Cards: no bar
-  const [toBacklog, toInbox] = MOVE_ENTRIES;
+  const [toBacklog, toTodo, toInbox] = [moveEntry("Backlog"), moveEntry("Todo"), moveEntry("Inbox")];
   const backlogWhy = moveBlocked("Backlog", targets, cfg, step);
+  const todoWhy = moveBlocked("Todo", targets, cfg, step);
   const inboxWhy = moveBlocked("Inbox", targets, cfg, step);
   // on Waiting on me (narrow list, few applicable actions) an action that cannot apply is left out; on the Board it stays, disabled with its reason
   const show = (why: string | null) => !waiting || !why;
@@ -31,8 +32,8 @@ export function MarkBar() {
     <div className="sel-bar" data-testid="markbar" role="group" aria-label="Selected Cards">
       <strong>{targets.length} selected</strong>
       {show(backlogWhy) && (
-        <Btn className="btn primary" why={backlogWhy} title={toBacklog!.label} onClick={() => void runMove("Backlog")}>
-          {toBacklog!.label} <kbd>{toBacklog!.key}</kbd>
+        <Btn className="btn primary" why={backlogWhy} title={toBacklog.label} onClick={() => void runMove("Backlog")}>
+          {toBacklog.label} <kbd>{toBacklog.key}</kbd>
         </Btn>
       )}
       {show(backlogWhy) && (
@@ -48,12 +49,17 @@ export function MarkBar() {
           </select>
         </label>
       )}
-      {show(inboxWhy) && (
-        <Btn className="btn" why={inboxWhy} title={toInbox!.label} onClick={() => void runMove("Inbox")}>
-          {toInbox!.label} <kbd>{toInbox!.key}</kbd>
+      {show(todoWhy) && (
+        <Btn className="btn" why={todoWhy} title={toTodo.label} onClick={() => void runMove("Todo")}>
+          {toTodo.label} <kbd>{toTodo.key}</kbd>
         </Btn>
       )}
-      {(show(backlogWhy) || show(inboxWhy)) && <span className="sel-sep" aria-hidden />}
+      {show(inboxWhy) && (
+        <Btn className="btn" why={inboxWhy} title={toInbox.label} onClick={() => void runMove("Inbox")}>
+          {toInbox.label} <kbd>{toInbox.key}</kbd>
+        </Btn>
+      )}
+      {(show(backlogWhy) || show(todoWhy) || show(inboxWhy)) && <span className="sel-sep" aria-hidden />}
       {(["hold", "hand"] as const).map((id) => {
         const why = actionBlocked(entry(id).action, targets, cfg);
         if (!show(why)) return null;
