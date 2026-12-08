@@ -5,6 +5,9 @@ import type { Card, Phase } from "../core/types.ts";
 import { autoScroll } from "./autoscroll.ts";
 import { currentCards, useStore } from "./store.ts";
 import { moveBlocked, runMove } from "./triage.ts";
+import { protoDrop, protoDropBlocked } from "./prototype/moves.ts";
+import { movedNow, variantNow } from "./prototype/variant.ts";
+import { protoCards } from "./prototype/columns.ts";
 
 export const DROP_TARGETS: Phase[] = ["Inbox", "Backlog"];
 export const REFUSAL: Partial<Record<Phase, string>> = {
@@ -15,6 +18,7 @@ export const REFUSAL: Partial<Record<Phase, string>> = {
 
 /** Why a drop on `to` would move none of `cards`, or null when it moves at least one. The column highlight, the drop note and the drop itself all ask this: one rule set (`moveBlocked`). */
 export function dropBlocked(to: Phase, cards: Card[]): string | null {
+  if (variantNow().on) return protoDropBlocked(to, cards);
   if (!DROP_TARGETS.includes(to)) return REFUSAL[to] ?? "Cannot move Cards here";
   const s = useStore.getState();
   const cfg = s.board?.workflow;
@@ -22,7 +26,7 @@ export function dropBlocked(to: Phase, cards: Card[]): string | null {
 }
 
 /** The dragged Cards, as they are now. */
-export const dragCards = (keys: string[]): Card[] => currentCards(useStore.getState()).filter((c) => keys.includes(c.key));
+export const dragCards = (keys: string[]): Card[] => protoCards(currentCards(useStore.getState()), variantNow(), movedNow()).filter((c) => keys.includes(c.key));
 
 const THRESHOLD = 5;
 /** A finished drag is followed by a click on the release target (a common ancestor when it is not the Card): swallow that one click, then stop listening. Never sticky, so a later click or Enter on a Card works. */
@@ -102,6 +106,11 @@ export function startDrag(card: Card, e: PointerEvent) {
     if (!over) return;
     const cards = dragCards(keys);
     const blocked = dropBlocked(over, cards);
+    if (variantNow().on) {
+      if (blocked && !blocked.startsWith("Already")) useStore.getState().setNotice({ key: card.key, text: blocked, canStart: false });
+      else if (!blocked) protoDrop(over, cards);
+      return;
+    }
     if (blocked) {
       // Inbox or Backlog dropped on its own column is no news; any other reason is the one the column showed
       if (!(DROP_TARGETS.includes(over) && cards.every((c) => c.phase === over))) useStore.getState().setNotice({ key: card.key, text: blocked, canStart: false });

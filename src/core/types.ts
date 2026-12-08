@@ -1,7 +1,7 @@
 // Domain model shared by server and web. Vocabulary: GLOSSARY.md.
 import type { WorkflowConfig } from "./config.ts";
 
-export type Phase = "Inbox" | "Backlog" | "UX Design" | "Build" | "Done";
+export type Phase = "Inbox" | "Backlog" | "Todo" | "UX Design" | "Build" | "Done"; // proto #57: Todo
 export const PHASES: Phase[] = ["Inbox", "Backlog", "UX Design", "Build", "Done"];
 
 export type NextStep = "design" | "specify" | "build";

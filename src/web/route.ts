@@ -64,5 +64,8 @@ export function formatRoute(s: { view: View; selected: string | null; repoFilter
   const path = `/${s.view}${seg ? `/${seg.map((p) => encodeURIComponent(p)).join("/")}` : ""}`;
   const q: string[] = [];
   if (s.repoFilter) q.push(`repo=${encodeURIComponent(s.repoFilter).replace(/%2F/gi, "/")}`);
+  // proto #57: the variant switcher's keys stay in the URL
+  const proto = typeof location === "undefined" ? null : new URLSearchParams(location.search);
+  for (const k of ["variant", "inbox", "bar"]) if (proto?.get(k)) q.push(`${k}=${proto.get(k)}`);
   return q.length ? `${path}?${q.join("&")}` : path;
 }

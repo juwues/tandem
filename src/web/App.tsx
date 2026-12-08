@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from "react";
+import { Fragment, useEffect, useMemo, useRef, useState } from "react";
 import { waitingId } from "../core/card.ts";
 import { syncFailure, syncFailureStatus } from "../core/sync.ts";
 import type { Card } from "../core/types.ts";
@@ -21,6 +21,9 @@ import { useVersion } from "./version.ts";
 import { useScrollMemory } from "./scroll.ts";
 import { blockerCount, groupsOf, openCard, reconnect, syncProgress, useAllCards, useCards, useLaneView, useStore, type LaneView, type View } from "./store.ts";
 import { ToastRegion } from "./ui/Toast.tsx";
+import { Switcher } from "./prototype/Switcher.tsx";
+import { inboxCount, useProtoCards } from "./prototype/columns.ts";
+import { setInboxView, useVariant } from "./prototype/variant.ts";
 
 const TITLES: Record<View, string> = { waiting: "Waiting on me", board: "Board", settings: "Settings" };
 
@@ -96,7 +99,10 @@ export function App() {
   const marked = useStore((s) => s.marked);
   const setNotice = useStore((s) => s.setNotice);
   const setPalette = useStore((s) => s.setPalette);
-  const cards = useCards();
+  const storeCards = useCards();
+  const cards = useProtoCards(storeCards);
+  const pv = useVariant();
+  const inboxN = useMemo(() => inboxCount(storeCards), [storeCards]);
   const openDays = useStore((s) => s.openDays);
   const lanes = useLaneView();
   const linger = useStore((s) => s.linger);
@@ -158,7 +164,17 @@ export function App() {
           )}
         </div>
         {nav.map(([v, label, count, all]) => (
-          <button key={v} className="nav-item" aria-current={view === v ? "page" : undefined} onClick={() => setView(v)}>
+          <Fragment key={v}>
+          {v === "board" && pv.on && pv.columns === "B" && (
+          <button className="nav-item" aria-current={view === "board" && pv.inbox ? "page" : undefined} onClick={() => (setView("board"), setInboxView(true))} data-testid="proto-inbox-nav">
+            <svg width="14" height="14" viewBox="0 0 14 14" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinejoin="round" aria-hidden>
+              <path d="M1.5 8.5h3l1 1.5h3l1-1.5h3M1.5 8.5 3 2.5h8l1.5 6v3h-11z" />
+            </svg>
+            Inbox
+            <span className="count">{inboxN}</span>
+          </button>
+          )}
+          <button className="nav-item" aria-current={view === v && !(v === "board" && pv.inbox) ? "page" : undefined} onClick={() => (setView(v), pv.inbox && setInboxView(false))}>
             <NavIcon view={v} />
             {label}
             {count !== null && (
@@ -168,6 +184,7 @@ export function App() {
               </span>
             )}
           </button>
+          </Fragment>
         ))}
         {board && <AgentsLine cards={cards} scope={filter} />}
         <Repos />
@@ -203,7 +220,7 @@ export function App() {
       </nav>
       <main className="main">
         <header className="topbar">
-          <h1>{TITLES[view]}</h1>
+          <h1>{pv.inbox && view === "board" ? "Inbox" : TITLES[view]}</h1>
           <RepoFilterChip />
           {view === "board" && <LaneToggle />}
           {split && (
@@ -282,6 +299,7 @@ export function App() {
       <Shortcuts />
       <DragGhost />
       <ToastRegion />
+      <Switcher />
     </div>
   );
 }

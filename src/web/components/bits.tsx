@@ -5,10 +5,15 @@ import { NO_REPOS, useStore, type View } from "../store.ts";
 import { PHASES, type Card, type Phase, type WaitingKind } from "../../core/types.ts";
 import { ago } from "../ago.ts";
 import { nextStepNote } from "../../core/card.ts";
+import { isUntriaged } from "../prototype/columns.ts";
+import { variantNow } from "../prototype/variant.ts";
+/** proto #57, 1C: an untriaged Card in the one Backlog says so (a Card that needs direction already does) */
+const protoInboxChip = (card: Card) => variantNow().on && variantNow().columns === "C" && card.phase === "Backlog" && isUntriaged(card) && !card.fog;
 
 export const PHASE_COLOR: Record<Phase, string> = {
   Inbox: "var(--phase-inbox)",
   Backlog: "var(--phase-backlog)",
+  Todo: "var(--phase-todo)",
   "UX Design": "var(--phase-design)",
   Build: "var(--phase-build)",
   Done: "var(--phase-done)",
@@ -65,6 +70,7 @@ export function CardChips({ card }: { card: Card }) {
       {card.awaitingPickup && <span className="chip accent">Awaiting pickup</span>}
       {card.priority && <span className="chip">P{card.priority}</span>}
       {card.fog && <span className="chip accent">Needs direction</span>}
+      {protoInboxChip(card) && <span className="chip">Inbox</span>}
       {card.onHold && <span className="chip danger">On hold</span>}
       {card.mergeHeld && <span className="chip">Merge held</span>}
       {next && <span className="chip">Next: {next}</span>}

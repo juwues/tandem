@@ -238,8 +238,8 @@ export function demoIssues(now = Date.now()): RawIssue[] {
     issue(A, 102, "Fog: rethink recurring tasks", { now, ageH: 80, body: "Unclear what recurring should mean." }),
     issue(A, 116, "Fog: rethink sharing", { now, ageH: 90, labels: ["inbox", "needs-direction"], body: "Sharing could mean links, teams or export. Too open for one spec." }),
     issue(A, 111, "Fog candidate: sync conflicts", { now, ageH: 85, labels: ["inbox"], body: "Unclear how conflicts should surface." }),
-    issue(B, 21, "Retro: shrink the build skill", { now, ageH: 30, labels: ["ready"], body: "## Acceptance criteria\n- skill under 80 lines" }),
-    issue(A, 103, "Keyboard shortcut for quick add", { now, ageH: 20, labels: ["needs-spec", "priority:2"], body: "Quick add via `q`." }),
+    issue(B, 21, "Retro: shrink the build skill", { now, ageH: 30, labels: ["ready"], status: "Todo", body: "## Acceptance criteria\n- skill under 80 lines" }),
+    issue(A, 103, "Keyboard shortcut for quick add", { now, ageH: 20, labels: ["needs-spec", "priority:2"], status: "Todo", body: "Quick add via `q`." }),
     issue(A, 104, "Statistics page redesign", {
       now,
       ageH: 40,

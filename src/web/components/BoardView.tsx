@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useMemo, useRef, useSyncExternalStore, type MouseEvent } from "react";
+import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type MouseEvent } from "react";
 import { boardOrder } from "../../core/card.ts";
 import { groupByDay, splitDone } from "../../core/days.ts";
 import { PHASES, type Card, type Phase } from "../../core/types.ts";
@@ -6,6 +6,9 @@ import { dragCards, dropBlocked, startDrag } from "../drag.ts";
 import { clickCard, keyFocus } from "../select.ts";
 import { useLaneView, useStore, type LaneView } from "../store.ts";
 import { CardChips, Chevron, PhaseDot, RepoTag, ago } from "./bits.tsx";
+import { columnsOf, isUntriaged } from "../prototype/columns.ts";
+import { useVariant, variantNow } from "../prototype/variant.ts";
+import { startStaged } from "../prototype/moves.ts";
 
 /** The Done column: Look first, then one group per closing day (collapsed until opened). */
 export function doneLayout(cards: Card[], openDays: Record<string, boolean>) {
@@ -19,11 +22,15 @@ export function doneLayout(cards: Card[], openDays: Record<string, boolean>) {
  */
 export function boardNavGroups(cards: Card[], openDays: Record<string, boolean>, lanes: LaneView | null = null): Card[][] {
   const column = (list: Card[], p: Phase) => {
+    if (p === "Backlog" && variantNow().on && variantNow().columns === "A") {
+      const col = list.filter((c) => c.phase === p).sort(boardOrder);
+      return [...col.filter(isUntriaged), ...col.filter((c) => !isUntriaged(c))];
+    }
     if (p !== "Done") return list.filter((c) => c.phase === p).sort(boardOrder);
     const { look, days } = doneLayout(list, openDays);
     return [...look, ...days.filter((d) => d.open).flatMap((d) => d.cards)];
   };
-  return PHASES.map((p) => (lanes ? lanes.repos.filter((r) => !lanes.collapsed[r]).flatMap((r) => column(cards.filter((c) => c.repo === r), p)) : column(cards, p)));
+  return columnsOf(variantNow()).map((p) => (lanes ? lanes.repos.filter((r) => !lanes.collapsed[r]).flatMap((r) => column(cards.filter((c) => c.repo === r), p)) : column(cards, p)));
 }
 
 /** All of them in one list (j/k skip Cards in collapsed days and lanes). */
@@ -147,7 +154,7 @@ export function useVerdicts(cards: Card[]): Verdicts | null {
   return useMemo(() => {
     if (!keys) return null;
     const dragged = dragCards(keys);
-    return Object.fromEntries(PHASES.map((p) => [p, dropBlocked(p, dragged)])) as Verdicts;
+    return Object.fromEntries([...PHASES, "Todo" as Phase].map((p) => [p, dropBlocked(p, dragged)])) as Verdicts;
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [keys, cards, step, workflow]);
 }
@@ -161,6 +168,12 @@ function Column({ phase, cards, head, testId, lane, verdicts }: { phase: Phase; 
   const why = verdicts?.[phase];
   // grouped by repo the note shows in the lane under the pointer only
   const here = drag?.over === phase && (lane === undefined || drag.lane === lane);
+  const v = useVariant();
+  const [inboxOpen, setInboxOpen] = useState(true);
+  const groupInbox = v.on && v.columns === "A" && phase === "Backlog";
+  const untriaged = groupInbox ? col.filter(isUntriaged) : [];
+  const triaged = groupInbox ? col.filter((c) => !isUntriaged(c)) : col;
+  const stagedCount = v.on && v.todo === "B" && phase === "Todo" ? col.length : 0;
   return (
     <section className="column" aria-label={phase} data-testid={testId} data-column={phase} data-lane={lane} data-drop={dropState(verdicts, phase, drag?.over ?? null)}>
       {head && (
@@ -168,14 +181,30 @@ function Column({ phase, cards, head, testId, lane, verdicts }: { phase: Phase; 
           <PhaseDot phase={phase} />
           {phase}
           <span className="faint">{col.length}</span>
+          {stagedCount > 0 && (
+            <button className="btn head-act" title="Start a coordinator for every Card in Todo (or tell the running one)" onClick={() => startStaged(col)}>
+              Start {stagedCount}
+            </button>
+          )}
         </div>
       )}
+      {head && v.on && phase === "Todo" && col.length === 0 && <div className="column-note">{v.todo === "A" ? "Drop a Card here to hand it to an agent." : "Drop a Card here to stage it for pickup."}</div>}
       {drag && here && (
         <div className="drop-note" data-no={why ? "" : undefined} data-testid="drop-note">
-          {why ?? `Move ${drag.keys.length} ${drag.keys.length === 1 ? "Card" : "Cards"} here`}
+          {why ?? (v.on && phase === "Todo" ? `${v.todo === "A" ? "Hand" : "Stage"} ${drag.keys.length} ${drag.keys.length === 1 ? "Card" : "Cards"}${v.todo === "A" ? " to an agent" : " for pickup"}` : `Move ${drag.keys.length} ${drag.keys.length === 1 ? "Card" : "Cards"} here`)}
         </div>
       )}
-      {phase === "Done" ? col.length > 0 && <DoneColumn cards={cards} /> : col.map((c) => <BoardCard key={c.key} card={c} />)}
+      {untriaged.length > 0 && (
+        <div className="inbox-group" data-testid="inbox-group">
+          <button className="done-head" aria-expanded={inboxOpen} onClick={() => setInboxOpen(!inboxOpen)}>
+            <Chevron open={inboxOpen} />
+            Inbox
+            <span className="faint">{untriaged.length}</span>
+          </button>
+          {inboxOpen && untriaged.map((c) => <BoardCard key={c.key} card={c} />)}
+        </div>
+      )}
+      {phase === "Done" ? col.length > 0 && <DoneColumn cards={cards} /> : triaged.map((c) => <BoardCard key={c.key} card={c} />)}
     </section>
   );
 }
@@ -204,6 +233,7 @@ function Board({ cards }: { cards: Card[] }) {
   const narrow = useNarrow();
   const board = useRef<HTMLDivElement>(null);
   const verdicts = useVerdicts(cards);
+  const cols = columnsOf(useVariant());
   // the Card pane is open at <= 1100 px: the open Card's column sits at the left edge of what is left of the Board, the next one
   // half in view (#50). It snaps when the pane opens and when the selection moves to another Phase, not for a move inside the column,
   // so a look at the neighbour by scrolling is not undone. Runs after BoardCard's own scrollIntoView (a parent's effect follows its children's).
@@ -244,6 +274,7 @@ function Board({ cards }: { cards: Card[] }) {
       className="board"
       data-testid="board"
       data-lanes={lanes ? "" : undefined}
+      style={cols.length !== 5 ? { gridTemplateColumns: `repeat(${cols.length}, minmax(var(--colmin), 360px))` } : undefined}
       onPointerDown={(e) => (down.current = onEmptySpace(e) ? { target: e.target, x: e.clientX, y: e.clientY } : null)}
       onClick={(e) => {
         const d = down.current;
@@ -252,11 +283,11 @@ function Board({ cards }: { cards: Card[] }) {
       }}
     >
       {!lanes ? (
-        PHASES.map((p) => <Column key={p} phase={p} cards={cards} head testId={`column-${p}`} verdicts={verdicts} />)
+        cols.map((p) => <Column key={p} phase={p} cards={cards} head testId={`column-${p}`} verdicts={verdicts} />)
       ) : (
         <>
           <div className="board-heads" data-testid="board-heads">
-            {PHASES.map((p) => (
+            {cols.map((p) => (
               <div key={p} className="column-head" data-column={p} data-drop={dropState(verdicts, p, drag?.over ?? null)}>
                 <PhaseDot phase={p} />
                 {p}
@@ -276,7 +307,7 @@ function Board({ cards }: { cards: Card[] }) {
                 </button>
                 {open && (
                   <div className="lane-cols">
-                    {PHASES.map((p) => (
+                    {cols.map((p) => (
                       <Column key={p} phase={p} cards={mine} head={false} testId={`lane-${repo}-column-${p}`} lane={repo} verdicts={verdicts} />
                     ))}
                   </div>
