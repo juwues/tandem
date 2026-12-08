@@ -14,7 +14,7 @@ test("keyboard: set a Next step moves an Inbox Card to the Backlog, h holds it",
   const backlog = page.getByTestId("column-Backlog");
   await expect(backlog).toContainText("Export tasks as CSV");
   await expect(card(page, 101)).toContainText("Next: specify");
-  await expect(page.getByTestId("column-Inbox")).not.toContainText("Export tasks as CSV");
+  await expect(page.getByTestId("column-Backlog").getByTestId("inbox-group")).not.toContainText("Export tasks as CSV");
   await page.keyboard.press("h");
   await expect(card(page, 101)).toContainText("On hold");
   await expect(page.locator(".toast", { hasText: "Held · app#101" })).toBeVisible(); // the toast names the outcome (#46)
@@ -32,14 +32,14 @@ test("bulk: x marks Cards and one key triages them all", async ({ page }) => {
     await page.keyboard.press("c");
     await page.getByPlaceholder("Title").fill(title);
     await page.keyboard.press("Enter");
-    await expect(page.getByTestId("column-Inbox")).toContainText(title);
+    await expect(page.getByTestId("column-Backlog").getByTestId("inbox-group")).toContainText(title);
     // the snapshot with the new Card can come before the write's answer, and Capture closes only on that answer: a `c` pressed
     // while it is still open is the dialog's and opens nothing (#50)
     await expect(page.getByPlaceholder("Title")).toHaveCount(0);
   }
-  await page.getByTestId("column-Inbox").locator(".card", { hasText: "Bulk A" }).click();
+  await page.getByTestId("column-Backlog").getByTestId("inbox-group").locator(".card", { hasText: "Bulk A" }).click();
   await page.keyboard.press("x"); // x marks the open Card; a plain click on another Card would clear the marks
-  await page.getByTestId("column-Inbox").locator(".card", { hasText: "Bulk B" }).click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
+  await page.getByTestId("column-Backlog").getByTestId("inbox-group").locator(".card", { hasText: "Bulk B" }).click({ modifiers: [process.platform === "darwin" ? "Meta" : "Control"] });
   await expect(page.getByTestId("markbar")).toContainText("2 selected");
   // never a bare "Hold" on a control (GLOSSARY: On hold)
   await expect(page.getByTestId("markbar").getByRole("button", { name: /^Hold Card/ })).toBeVisible();
@@ -57,7 +57,7 @@ test("a failed write rolls the Card back and says so", async ({ page }) => {
   await card(page, 102).click();
   await page.keyboard.press("d");
   await expect(toast(page, "Failed: boom")).toBeVisible();
-  await expect(page.getByTestId("column-Inbox")).toContainText("Fog: rethink recurring tasks");
+  await expect(page.getByTestId("column-Backlog").getByTestId("inbox-group")).toContainText("Fog: rethink recurring tasks");
 });
 
 test("a bulk set skips Cards the action does not fit and counts them", async ({ page }) => {
@@ -84,8 +84,9 @@ test("the palette lists triage actions with their keys, only with a target", asy
 test("a priority set on GitHub still orders the Backlog column; Tandem sets none (#17)", async ({ page }) => {
   await toBoard(page);
   const backlog = page.getByTestId("column-Backlog");
-  await expect(backlog.locator(".card").first()).toContainText("Keyboard shortcut for quick add"); // carries priority:2
-  await expect(backlog.locator(".card").first().locator(".chip", { hasText: /^P2$/ })).toBeVisible();
+  // the triaged Cards, below the Inbox group (#57)
+  await expect(backlog.locator(":scope > .card").first()).toContainText("Keyboard shortcut for quick add"); // carries priority:2
+  await expect(backlog.locator(":scope > .card").first().locator(".chip", { hasText: /^P2$/ })).toBeVisible();
   // the keys that set a priority are gone: on a Card without a Feedback panel a digit does nothing
   await page.locator('[data-card="acme/agent-workflow#21"]').click();
   for (const k of ["1", "2", "3", "0"]) await page.keyboard.press(k);
@@ -102,7 +103,7 @@ test("fog: w marks an Inbox Card, which stays in Inbox with no Next step; a Next
   await page.keyboard.press("w");
   await expect(card(page, 111)).toContainText("Needs direction");
   await expect(card(page, 111)).not.toContainText("Next:");
-  await expect(page.getByTestId("column-Inbox")).toContainText("Fog candidate: sync conflicts");
+  await expect(page.getByTestId("column-Backlog").getByTestId("inbox-group")).toContainText("Fog candidate: sync conflicts");
   const detail = page.getByTestId("detail");
   await expect(detail.getByTestId("fog-hint")).toContainText("Needs direction");
   await expect(detail.getByTestId("fog-hint")).not.toContainText("/wayfinder");
@@ -123,57 +124,48 @@ test("fog Cards say they need direction, name no tool, and are not handed to age
   await expect(toast(page, "Not applicable")).toBeVisible();
 });
 
-const handed = (page: import("./fixtures.ts").Page) => page.getByTestId("detail").getByTestId("handed");
-const handButton = (page: import("./fixtures.ts").Page) => page.getByTestId("detail").getByRole("button", { name: /Hand to agent/ });
+const staged = (page: import("./fixtures.ts").Page) => page.getByTestId("detail").getByTestId("staged");
+const handButton = (page: import("./fixtures.ts").Page) => page.getByTestId("detail").getByTestId("hand");
+const todoCol = (page: import("./fixtures.ts").Page) => page.getByTestId("column-Todo");
 
-test("Hand to agent: the Card shows it was handed over, offers no second Push, hold and release brings the button back", async ({ page }) => {
+test("Hand to agent stages the Card in Todo and sends it; on a Todo Card it sends it again; m takes it back to Backlog (#57)", async ({ page }) => {
   await toBoard(page);
   await card(page, 130).click();
+  await expect(handButton(page)).toHaveText(/Hand to agent/);
   await handButton(page).click();
-  await expect(handed(page)).toHaveText(/^Handed to the coordinator\s*Hold and release to hand again$/); // the Next step stands before it in the same line, once
+  await expect(toast(page, "Handed to the coordinator · build")).toBeVisible();
+  await expect(todoCol(page).locator('[data-card="acme/app#130"]')).toBeVisible();
+  await expect(staged(page)).toHaveText("Staged in Todo");
   await expect(page.getByTestId("detail").getByTestId("hand-row")).toContainText("Next step: build");
-  await expect(handed(page)).toContainText("Hold and release to hand again");
-  await expect(handButton(page)).toHaveCount(0);
-  await expect(toast(page, "Handed to the coordinator")).toBeVisible();
-  // the keyboard stays where the button was
-  await expect(handed(page)).toBeFocused();
-  await page.keyboard.press("a");
-  await expect(toast(page, "Not applicable: already handed")).toBeVisible();
-  await page.keyboard.press("h");
-  await expect(card(page, 130)).toContainText("On hold");
-  await page.keyboard.press("h");
-  await expect(card(page, 130)).not.toContainText("On hold");
-  await expect(handed(page)).toHaveCount(0);
-  await expect(handButton(page)).toBeEnabled();
-  // the palette no longer lists it for a handed Card either
-  await page.keyboard.press("a");
-  await expect(handed(page)).toBeVisible();
-  await page.keyboard.press("ControlOrMeta+k");
-  await expect(page.getByRole("option", { name: /Hand to agent/ })).toHaveCount(0);
+  await expect(handButton(page)).toHaveText(/^Start/);
+  await expect(handButton(page)).toBeFocused(); // the button kept its place, so the keyboard stays on it
+  await page.keyboard.press("a"); // on a Todo Card: sends it again, it stays in Todo
+  await expect(toast(page, "Not applicable")).toHaveCount(0);
+  await expect(todoCol(page).locator('[data-card="acme/app#130"]')).toBeVisible();
+  await page.keyboard.press("m");
+  await expect(toast(page, "Moved app#130 back to Backlog")).toBeVisible();
+  await expect(page.getByTestId("column-Backlog").locator('[data-card="acme/app#130"]')).toBeVisible();
+  await expect(staged(page)).toHaveCount(0);
 });
 
-test("Hand to agent is on GitHub (#18): the status Todo keeps the Card handed after a reload and in a second page; a status alone puts a Card in Build", async ({ page, context }) => {
+test("Todo is GitHub's status (#18, #57): a reload and a second page show the Card staged; a move back to Backlog reaches both; a status alone puts a Card in Build", async ({ page, context }) => {
   await toBoard(page);
-  // handed before this page was opened: nothing in the page knows it, the issue's status does
+  // staged before this page was opened: nothing in the page knows it, the issue's status does
+  await expect(todoCol(page).locator('[data-card="acme/app#132"]')).toBeVisible();
   await card(page, 132).click();
-  await expect(handed(page)).toContainText("Handed to the coordinator");
-  await expect(handButton(page)).toHaveCount(0);
-  await card(page, 130).click();
-  await handButton(page).click();
-  await expect(handed(page)).toContainText("Handed to the coordinator");
+  await expect(staged(page)).toBeVisible();
   await page.reload();
-  await expect(handed(page)).toContainText("Handed to the coordinator");
+  await expect(staged(page)).toBeVisible();
   const other = await context.newPage();
   await toBoard(other);
-  await card(other, 130).click();
-  await expect(handed(other)).toContainText("Handed to the coordinator");
-  // moving it to Inbox and back takes the status with it: it can be handed again
-  await other.keyboard.press("i");
-  await expect(other.getByTestId("column-Inbox").locator(".card", { hasText: "Hand demo: delivered" })).toBeVisible();
-  await other.keyboard.press("b");
-  await expect(handButton(other)).toBeEnabled();
-  await expect(handed(other)).toHaveCount(0);
-  await expect(handed(page)).toHaveCount(0); // and the first page follows
+  await card(other, 132).click();
+  await expect(staged(other)).toBeVisible();
+  await other.keyboard.press("m");
+  await expect(other.getByTestId("column-Backlog").locator('[data-card="acme/app#132"]')).toBeVisible();
+  await expect(staged(other)).toHaveCount(0);
+  await expect(staged(page)).toHaveCount(0); // and the first page follows
+  // a staged Card on hold reads as Backlog
+  await expect(page.getByTestId("column-Backlog").locator('[data-card="acme/app#133"]')).toContainText("On hold");
   // "In progress" without a phase label
   await expect(page.getByTestId("column-Build").locator(".card", { hasText: "Undo for deleted tasks" })).toBeVisible();
 });
@@ -184,39 +176,102 @@ test("Hand to agent: a failed status write or Push rolls back with the reason an
   await card(page, 131).click();
   await handButton(page).click();
   await expect(toast(page, "Failed: boom")).toBeVisible();
-  await expect(handed(page)).toHaveCount(0);
-  await expect(handButton(page)).toBeEnabled();
+  await expect(page.getByTestId("column-Backlog").locator('[data-card="acme/app#131"]')).toBeVisible();
+  await expect(staged(page)).toHaveCount(0);
   await expect(handButton(page)).toBeFocused(); // the keyboard goes back to where it was
   await page.unroute("**/api/cards/**/start");
   await handButton(page).click();
-  await expect(handed(page)).toContainText("Handed to the coordinator");
+  await expect(staged(page)).toBeVisible();
 });
 
-test("Hand to agent: without a Run to send to nothing is handed; Start coordinator retries per repo and hands the Card once it starts", async ({ page }) => {
+test("Hand to agent: without a Run to send to nothing is staged; Start coordinator retries per repo and stages the Card once it starts", async ({ page }) => {
   await toBoard(page);
   await page.getByTestId("column-Backlog").locator(".card", { hasText: "Hand demo: no coordinator" }).click();
   await handButton(page).click();
   await expect(toast(page, "Not handed: no Orca Run found for agent-workflow")).toBeVisible();
-  await expect(handed(page)).toHaveCount(0);
+  await expect(staged(page)).toHaveCount(0);
   await expect(handButton(page)).toBeEnabled();
   const start = toast(page, "no Orca Run found").getByRole("button", { name: "Start coordinator" });
-  // no checkout known yet: the start fails, nothing is handed, the toast keeps the retry
+  // no checkout known yet: the start fails, nothing is staged, the toast keeps the retry
   await start.click();
   await expect(toast(page, "Could not start coordinator for acme/agent-workflow: No local checkout known")).toBeVisible();
-  await expect(handed(page)).toHaveCount(0);
-  // the failure is a toast of its own (it stays, an alert is aria-hidden until the region has focus, so the retry is found by tag): the retry is on it
+  await expect(staged(page)).toHaveCount(0);
   const retry = toast(page, "Could not start coordinator").locator("button", { hasText: "Start coordinator" });
   await expect(retry).toBeVisible();
   await page.request.put("/api/repos/path", { data: { repo: "acme/agent-workflow", path: "/tmp/agent-workflow" }, headers: WRITE });
   await retry.click();
   await expect(toast(page, "Coordinator starting for acme/agent-workflow")).toBeVisible();
-  await expect(handed(page)).toContainText("Handed to the coordinator");
+  await expect(staged(page)).toBeVisible();
+});
+
+// ---- #57: Todo stages, Start sends; the Inbox group atop Backlog ----
+test("t stages a Card in Todo and sends nothing; Start N sends every Todo Card once and leaves them staged; an empty Todo invites a drop", async ({ page }) => {
+  await toBoard(page);
+  const startBtn = page.getByTestId("start-todo");
+  await expect(startBtn).toHaveText("Start 1"); // the demo's staged Card (#132)
+  await card(page, 103).click();
+  await page.keyboard.press("t");
+  await expect(toast(page, "Staged app#103 in Todo")).toBeVisible();
+  await expect(todoCol(page).locator('[data-card="acme/app#103"]')).toBeVisible();
+  await expect(startBtn).toHaveText("Start 2");
+  await page.keyboard.press("ControlOrMeta+k");
+  await expect(page.getByRole("option", { name: /Start Todo Cards \(2\)/ })).toBeVisible();
+  await page.keyboard.press("Escape");
+  await startBtn.dblclick(); // a double click sends once
+  await expect(toast(page, /Sent 2 Cards to the coordinator \(#\d+ #\d+\)/)).toHaveCount(1);
+  await expect(todoCol(page).locator(".card")).toHaveCount(2); // they stay staged until an agent starts them
+  // both back to Backlog: the empty Todo says what a drop does, and has no Start
+  await page.keyboard.press("m");
+  await card(page, 132).click();
+  await page.keyboard.press("m");
+  await expect(todoCol(page).locator(".card")).toHaveCount(0);
+  await expect(page.getByTestId("todo-empty")).toHaveText("Drop a Card here to stage it for pickup.");
+  await expect(startBtn).toHaveCount(0);
+});
+
+test("drag onto Todo: an Inbox Card is triaged and staged; a held Card is refused with what to do (#57)", async ({ page }) => {
+  await toBoard(page);
+  const drag = async (n: number) => {
+    await card(page, n).scrollIntoViewIfNeeded();
+    const from = (await card(page, n).boundingBox())!;
+    const to = (await todoCol(page).boundingBox())!;
+    await page.mouse.move(from.x + 20, from.y + 15);
+    await page.mouse.down();
+    await page.mouse.move(to.x + 40, from.y + 15, { steps: 6 }); // the same height: the columns run the Board's full height
+  };
+  await drag(150);
+  await expect(page.getByTestId("drop-note")).toHaveText("Stage 1 Card for pickup");
+  await page.mouse.up();
+  await expect(toast(page, "Staged app#150 in Todo")).toBeVisible();
+  await expect(todoCol(page).locator('[data-card="acme/app#150"]')).toContainText("Next: specify");
+  await drag(133);
+  await expect(page.getByTestId("drop-note")).toHaveText("On hold: release it first");
+  await page.mouse.up();
+  await expect(toast(page, "On hold: release it first")).toBeVisible();
+  await expect(page.getByTestId("column-Backlog").locator('[data-card="acme/app#133"]')).toBeVisible();
+});
+
+test("the Inbox group: untriaged Cards atop Backlog, collapsible, remembered after a reload (#57)", async ({ page }) => {
+  await toBoard(page);
+  const group = page.getByTestId("column-Backlog").getByTestId("inbox-group");
+  const head = group.getByRole("button", { name: /^Inbox \d+/ });
+  await expect(head).toHaveAttribute("aria-expanded", "true");
+  await expect(group.locator('[data-card="acme/app#101"]')).toBeVisible();
+  await expect(group.locator('[data-card="acme/app#103"]')).toHaveCount(0); // triaged: below the group
+  await head.click();
+  await expect(head).toHaveAttribute("aria-expanded", "false");
+  await expect(group.locator(".card")).toHaveCount(0);
+  await page.reload();
+  await expect(page.getByTestId("inbox-group").getByRole("button", { name: /^Inbox/ })).toHaveAttribute("aria-expanded", "false");
+  await page.getByTestId("inbox-group").getByRole("button", { name: /^Inbox/ }).focus();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("inbox-group").locator('[data-card="acme/app#101"]')).toBeVisible();
 });
 
 // ---- #19: multi-select and moving Cards (own Cards: Move demo A-H, #150-157) ----
 const ctrl = process.platform === "darwin" ? "Meta" : "Control";
 const bar = (page: import("./fixtures.ts").Page) => page.getByTestId("markbar");
-const inbox = (page: import("./fixtures.ts").Page) => page.getByTestId("column-Inbox");
+const inbox = (page: import("./fixtures.ts").Page) => page.getByTestId("column-Backlog").getByTestId("inbox-group");
 const backlog = (page: import("./fixtures.ts").Page) => page.getByTestId("column-Backlog");
 
 test("select: ctrl-click toggles, shift-click ranges inside a column, the bar counts, the Card pane steps aside, esc clears", async ({ page }) => {
@@ -285,13 +340,13 @@ test("board (#33): a click on empty column space closes the Card pane, a Card cl
   const detail = page.getByTestId("detail");
   await card(page, 150).click();
   await expect(detail).toBeVisible();
-  await page.getByTestId("column-Inbox").locator(".column-head").click(); // a column head is not empty space
+  await page.getByTestId("column-Backlog").locator(".column-head").click(); // a column head is not empty space
   await expect(detail).toBeVisible();
   await card(page, 151).click();
   await expect(detail).toBeVisible();
   // a drag that ends on empty space (the gap between columns) does not close it
   const from = (await card(page, 151).boundingBox())!;
-  const col = (await page.getByTestId("column-Inbox").boundingBox())!;
+  const col = (await page.getByTestId("column-Backlog").boundingBox())!;
   await page.mouse.move(from.x + 20, from.y + 10);
   await page.mouse.down();
   await page.mouse.move(col.x + col.width + 3, from.y + 10, { steps: 8 });
@@ -321,7 +376,7 @@ test("board (#33): a click on empty column space closes the Card pane, a Card cl
   await detail.click({ position: { x: 10, y: 10 } });
   await expect(detail).toBeVisible();
   // the gap between two columns
-  const nb = (await page.getByTestId("column-Backlog").boundingBox())!;
+  const nb = (await page.getByTestId("column-Todo").boundingBox())!;
   await page.mouse.click(col.x + col.width + (nb.x - col.x - col.width) / 2, col.y + 200);
   await expect(detail).toBeHidden();
 });
@@ -363,7 +418,7 @@ test("drag a selected Card: the whole selection moves to Backlog, a refusing col
   await card(page, 155).click();
   await card(page, 156).click({ modifiers: [ctrl] });
   // the Card pane keeps its width while marking (#29) and would cover the Build column: close it with a click between two columns (#33; the marks stay)
-  const gap = await inbox(page).boundingBox();
+  const gap = await backlog(page).boundingBox();
   await page.mouse.click(gap!.x + gap!.width + 3, gap!.y + 200);
   await expect(page.getByTestId("pane-marked")).toHaveCount(0);
   await expect(bar(page)).toContainText("2 selected");
@@ -374,7 +429,7 @@ test("drag a selected Card: the whole selection moves to Backlog, a refusing col
   await page.mouse.down();
   await page.mouse.move(build!.x + 40, build!.y + 60, { steps: 6 });
   await expect(page.getByTestId("drag-ghost")).toContainText("Move demo");
-  await expect(page.getByTestId("drop-note")).toHaveText("Agents move Cards here: use Hand to agent");
+  await expect(page.getByTestId("drop-note")).toHaveText("Agents move Cards here: stage in Todo, then Start");
   await page.mouse.up();
   await expect(toast(page, "Agents move Cards here")).toBeVisible();
   await expect(inbox(page).locator('[data-card="acme/app#155"]')).toHaveCount(1);

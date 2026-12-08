@@ -5,7 +5,7 @@ import { expect, test, type Page, toast } from "./fixtures.ts";
 // Cards "Toast demo A-E" (#190-194), moves them to the Inbox; the plain toast it needs comes from "Refresh from GitHub" (writes nothing).
 const card = (page: Page, letter: string) => page.getByTestId("board").locator(".card", { hasText: `Toast demo ${letter}` });
 const backlog = (page: Page) => page.getByTestId("column-Backlog");
-const inbox = (page: Page) => page.getByTestId("column-Inbox");
+const inbox = (page: Page) => page.getByTestId("column-Backlog").getByTestId("inbox-group");
 const undoOf = (page: Page) => page.getByTestId("toast").getByRole("button", { name: "Undo" });
 
 async function toBoard(page: Page) {

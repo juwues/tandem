@@ -45,7 +45,7 @@ test("narrow window (#50): the pane is 400 px, the open Card's column is at the 
   // the next column is in view, a neighbour can be glanced at without scrolling (about 0.8-0.9 of it)
   const next = await page.evaluate(() => {
     const sc = document.querySelector(".scroll")!.getBoundingClientRect();
-    const c = document.querySelector('.board [data-column="UX Design"]')!.getBoundingClientRect();
+    const c = document.querySelector('.board [data-column="Todo"]')!.getBoundingClientRect();
     return (sc.right - c.left) / c.width;
   });
   expect(next).toBeGreaterThan(0.6);
@@ -89,21 +89,23 @@ test("Group by repo (#36): a toggle in the header, one lane per repo, collapsibl
   await toBoard(page);
   const toggle = page.getByTestId("lane-toggle");
   await expect(toggle).toHaveAttribute("aria-pressed", "false");
-  await expect(page.getByTestId("column-Inbox")).toBeVisible(); // one list: nothing changes while off
+  await expect(page.getByTestId("column-Backlog")).toBeVisible(); // one list: nothing changes while off
   await toggle.click();
   await expect(toggle).toHaveAttribute("aria-pressed", "true");
   const appLane = page.getByTestId("lane-acme/app");
   const aw = page.getByTestId("lane-acme/agent-workflow");
   await expect(appLane).toBeVisible();
   await expect(aw).toBeVisible();
-  await expect(page.getByTestId("column-Inbox")).toHaveCount(0);
+  await expect(page.getByTestId("column-Backlog")).toHaveCount(0);
+  // each lane has its own Inbox group in its Backlog cell (#57)
+  await expect(page.getByTestId("lane-acme/app-column-Backlog").getByTestId("inbox-group")).toBeVisible();
   // each lane shows only its repo's Cards
   await expect(appLane.locator(".card").first()).toContainText("app");
   await expect(appLane.getByText("agent-workflow")).toHaveCount(0);
   await expect(aw.locator(".card").first()).toContainText("agent-workflow");
   // one shared head row with every Phase
   const heads = page.getByTestId("board-heads");
-  for (const p of ["Inbox", "Backlog", "UX Design", "Build", "Done"]) await expect(heads).toContainText(p);
+  for (const p of ["Backlog", "Todo", "UX Design", "Build", "Done"]) await expect(heads).toContainText(p);
   // it stays at the top while the Board scrolls
   const top = await page.evaluate(() => {
     const sc = document.querySelector(".scroll")!;
@@ -136,7 +138,7 @@ test("Group by repo (#36): a toggle in the header, one lane per repo, collapsibl
   await expect(page.getByTestId("lane-toggle")).toHaveAttribute("aria-pressed", "true");
   await expect(page.getByTestId("lane-acme/app")).toBeVisible();
   await page.getByTestId("lane-toggle").click();
-  await expect(page.getByTestId("column-Inbox")).toBeVisible();
+  await expect(page.getByTestId("column-Backlog")).toBeVisible();
 });
 
 test("Group by repo, narrow: the open Card's column is at the left edge in every lane", async ({ page }) => {
