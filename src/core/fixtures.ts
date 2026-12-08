@@ -505,6 +505,8 @@ export function demoIssues(now = Date.now()): RawIssue[] {
       comments: [comment(requestBody("D1", "Where does the banner go?\n- A: top\n- B: bottom\nRecommendation: A (confidence high)"), ago(now, 4)), comment("A", ago(now, 1))],
     }),
     issue(A, 114, "Bulk edit tags", { now, ageH: 12, labels: ["ready", "on-hold"], status: "In progress", body: "Edit tags of many tasks at once." }),
+    // a sprint tracker (agent-workflow reference/sprint.md): label `sprint`, no lane label, no status; it reads as running Build work, not Inbox (#57)
+    issue(A, 134, "Sprint 2026-11-04: #106 #132", { now, ageH: 20, labels: ["sprint"], body: "<!-- sprint-tracker -->\nIntegration branch: `next`\n\n| Issue | State | PRs |\n| --- | --- | --- |\n| #106 Edit tasks | testing | #210 |\n| #132 Staged demo | building | |" }),
     // Move demo (#19): Cards for the multi-select and move specs; Inbox Cards sit above the older ones (newest first)
     // Shortcut overview E2E (shortcuts.spec.ts owns 180-181): the palette picks on a PR approval and on two agent decisions, both only drafts (nothing is sent)
     issue(A, 180, "Shortcuts demo: PR approval", {

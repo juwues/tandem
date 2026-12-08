@@ -92,6 +92,22 @@ describe("phases from the native issue status (#18, #44): the status carries sta
     expect(inbox(["triage", "ready"], { ...cfg, inboxLabels: ["triage"] })).toBe(true);
     expect(inbox(["inbox", "ready"], { ...cfg, inboxLabels: ["triage"] })).toBe(false);
   });
+  it("a sprint tracker (label sprint, no lane label, no status) is running Build work, never Inbox; its members stay where their status puts them (#57)", () => {
+    const tracker = (c = cfg) => buildCard({ ...raw(103), labels: ["sprint"], status: null }, c, null);
+    expect(tracker()).toMatchObject({ phase: "Build", inbox: false, nextStep: null });
+    expect(phase({ labels: ["sprint"], status: "Backlog" })).toBe("Build");
+    // members carry `sprint` and a lane label: Backlog, Todo and In progress read as for any Card
+    expect(phase({ labels: ["sprint", "needs-spec"], status: "Backlog" })).toBe("Backlog");
+    expect(phase({ labels: ["sprint", "ready"], status: null })).toBe("Backlog");
+    expect(phase({ labels: ["sprint", "ready"], status: "Todo" })).toBe("Todo");
+    expect(phase({ labels: ["sprint", "ready"], status: "In progress" })).toBe("Build");
+    expect(phase({ labels: ["sprint", "needs-design"], status: "In progress" })).toBe("UX Design");
+    expect(phase({ labels: ["sprint", "inbox"], status: null })).toBe("Backlog");
+    // a closed tracker is Done; the rule is configuration: dropping it puts the tracker back in the Inbox
+    expect(phase({ labels: ["sprint"], state: "closed", stateReason: "completed", closedAt: new Date(now).toISOString() })).toBe("Done");
+    expect(tracker({ ...cfg, phaseRules: cfg.phaseRules.filter((r) => !r.when.anyLabel?.includes("sprint")) })).toMatchObject({ phase: "Backlog", inbox: true });
+    expect(card(134)).toMatchObject({ labels: ["sprint"], status: null, phase: "Build", inbox: false });
+  });
   it("a leftover phase label moves no Card (#44): only the status carries started work", () => {
     for (const status of ["Backlog", null]) {
       expect(phase({ labels: ["needs-design", "phase:design"], status }), String(status)).toBe("Backlog");

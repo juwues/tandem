@@ -66,6 +66,15 @@ export interface WorkflowConfig {
 /** Todo: staged for pickup, while it can be picked up (open, not held, not needing direction; #57) */
 const TODO_RULE: PhaseRule = { phase: "Todo", when: { state: "open", anyStatus: ["Todo"], noLabel: ["on-hold", "needs-direction"] } };
 
+/**
+ * A sprint tracker is running work, not an untriaged Card: labelled `sprint`, no lane label and no status (agent-workflow reference/sprint.md,
+ * "Start"). Its members carry `sprint` too, but a lane label and a status, so they stay where their status puts them (#57)
+ */
+const SPRINT_TRACKER_RULE: PhaseRule = {
+  phase: "Build",
+  when: { anyLabel: ["sprint"], noLabel: ["needs-design", "needs-spec", "ready", "inbox"] },
+};
+
 export const DEFAULT_WORKFLOW: WorkflowConfig = {
   phaseRules: [
     { phase: "Done", when: { state: "closed" } },
@@ -76,6 +85,7 @@ export const DEFAULT_WORKFLOW: WorkflowConfig = {
     { phase: "Build", when: { anyStatus: ["In progress", "In review"] } },
     { phase: "Build", when: { openPr: true } },
     TODO_RULE,
+    SPRINT_TRACKER_RULE,
     { phase: "Backlog", when: {} },
   ],
   nextStep: { "needs-design": "design", "needs-spec": "specify", ready: "build" },
