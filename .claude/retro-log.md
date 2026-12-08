@@ -17,6 +17,7 @@
 | 2026-11-27 | run_55dc23e83d43 (#32 #39) | - | 604 / 4207 | 1277 | - | start n/a; wf_prep_check added to issue-workflow.sh (W24); 5 min friction |
 | 2026-11-29 | run_3a49c398edcb (#26 #28 #41 #40 #31 #29, 3 PRs) | - | 604 / 4207 | 1285 | - | start n/a; no edits; 25 min friction (gate flakes) |
 | 2026-11-29 | run_0b448148015c (#48 #50, 1 PR #51) | - | 604 / 4207 | 1325 | - | start 54401; 25 min friction; repeat-the-file hint added |
+| 2026-12-08 | run_24dc879dbdd8 (#57, PRs #59 #60 into next, #62 into main) | 644 / 4543 | 905 / 5444 | 1612 | - | start 55591; profile +48 words (W28, W29); 14 min friction; WF_PROTO_CMD added by the coordinator during the run (7a2feaf); no convergence needed |
 
 ## Watch list
 | id | root cause | kind | target | seen | last | status |
@@ -48,3 +49,6 @@
 | W25 | reviewer brief told it to edit the issue's E2E-at-risk line; auto mode denies issue edits (ownership is the PR body) | wrong-instruction | coordinator review brief | 1 | run_55dc23e83d43 | watching: brief puts missing specs in the Review section |
 | W26 | merge gate (full verify under parallel load) red 4 of 7 prep runs on load-only E2E flakes, all pass isolated; ~25 min | escaped | e2e/, gate worker count | 1 | run_3a49c398edcb | fixed 2026-11-29 PR #51 (races fixed, gate keeps failed E2E output, issue-workflow.md Verification): expect no load-only flake rediscovery; run_0b448148015c prep green first run |
 | W27 | a race passed `-g` on the test but failed when the whole spec was repeated (10 min+); output dir design took 3 review rounds | rediscovery | issue-workflow.md Verification | 1 | run_0b448148015c | fixed 2026-11-29 issue-workflow.md repeat-run line (repeat the file when -g stays green): expect no long hunt |
+| W28 | screenshot/drag scripts: entry URL `/` is Waiting on me not the Board; scripted drag on an off-screen Card does nothing (design 3 min, sprint build 2 min, same cause in two workers) | missing-instruction | issue-workflow.md Screenshots | 2 | run_24dc879dbdd8 | fixed 2026-12-08 issue-workflow.md Screenshots (/board, scroll first): expect no board-wait timeout or dead drag |
+| W29 | `/impeccable detect` on the app URL: no Chrome, and with Playwright chromium navigation times out on the SSE stream | tool-failure | issue-workflow.md Design quality | 1 | run_24dc879dbdd8 | fixed 2026-12-08 issue-workflow.md Design quality (source scan + Playwright reads): expect no detector detour |
+| W30 | next.sh keys receipt and spec files by stage only, so a repeated stage (design r2, sprint r2) overwrites round 1 and the model of round 1 is lost for the final report | rediscovery | agent-workflow skills/aw-coordinate/next.sh | 1 | run_24dc879dbdd8 | watching: not filed (juwues/agent-workflow is public, global rule asks first); user step |

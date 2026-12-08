@@ -31,7 +31,7 @@ Impeccable plugin (`/impeccable <verb>`). Mode: Operate (a dense tool for one ex
 - variant lenses: `distill`, `clarify`, `onboard` (empty and first-run states) as thinking lenses
 - build: `/impeccable <outcome and target>` with the spec's ACs
 - gate (UI PRs): `/impeccable audit` on the touched surface, one bounded pass unattended; fix P0/P1, list P2/P3 in the PR
-- polish / detector: `/impeccable polish <target>`; detector hook stays on
+- polish / detector: `/impeccable polish <target>`; detector hook stays on. The rendered detector on a URL does not run on Tandem (no Chrome; the `/api/events` stream keeps navigation busy until timeout): use the source scan and Playwright reads
 
 ## Default acceptance criteria (UI)
 
@@ -50,7 +50,8 @@ Own components in `src/web/components/`; `cmdk` for the command palette (https:/
 
 - tool: a Node script with the repo's `@playwright/test` chromium (no Google Chrome installed; the Playwright MCP needs Chrome). Script and PNGs in the scratchpad, never in the worktree
 - widths: 1440 and 1024 (desktop only, brief); themes: light and dark (`colorScheme` option)
-- entry URL: `http://localhost:<port>/` on demo data (see "Prototype: host"); demo Cards cover every waiting kind (`src/core/fixtures.ts`)
+- entry URL: `http://localhost:<port>/board` is the Board (`/` opens Waiting on me, so a script that waits for Board columns times out there), on demo data (see "Prototype: host"); demo Cards cover every waiting kind (`src/core/fixtures.ts`)
+- scripted drag: take a Card in the first screen or `scrollIntoView` it first; the `boundingBox` of an off-screen Card points outside the viewport and the drop does nothing (`pickUp` in `e2e/drag.spec.ts`)
 
 ## Prototype
 
