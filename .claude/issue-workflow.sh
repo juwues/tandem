@@ -4,6 +4,7 @@
 
 WF_PORTS=4401-4405                    # one per worker: API on <port>, Vite on <port+100>, E2E_PORT=<port>
 WF_PROTO_PORTS=4411-4419              # prototype previews that stay up while a design decision waits (Vite on <port+100>); outside WF_PORTS
+WF_PROTO_CMD='TANDEM_SOURCE=fixture TANDEM_PORT={port} TANDEM_WEB_PORT=$((PORT+100)) npm run dev'   # proto-serve: API on the preview port (its liveness check), the page on <port+100>
 WF_MAX_WORKERS=3
 WF_RISK_GLOBS=('src/core/contract.ts' 'src/core/card.ts' 'src/core/config.ts' 'src/server/github.ts' 'src/server/board.ts' 'src/server/push.ts')
 WF_IGNORE_GLOBS=(package-lock.json '*.md' 'docs/**')
