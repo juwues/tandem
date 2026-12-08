@@ -218,12 +218,29 @@ export function createApp({ board, source, store, pusher, pages, version, instan
     if (status !== undefined && (typeof status !== "string" || !status.trim())) return bad(c, "status must be a status name");
     // a move to Todo stages the Card (#57): the status first, so a repo without statuses refuses the move before any label is written
     const stage = status === board.workflow.stagedStatus;
+    const before = board.rawIssue(c.var.repo, c.var.n)?.status ?? null;
     if (stage) {
       if (!(await source.setStatus(c.var.repo, c.var.n, status))) return c.json({ error: `${c.var.repo} has no issue status: use Hand to agent` }, 409);
       board.patch(c.var.repo, c.var.n, (i) => (i.status = status));
     }
-    if (add.length) await source.addLabels(c.var.repo, c.var.n, add);
-    for (const l of remove) await source.removeLabel(c.var.repo, c.var.n, l);
+    try {
+      if (add.length) await source.addLabels(c.var.repo, c.var.n, add);
+      for (const l of remove) await source.removeLabel(c.var.repo, c.var.n, l);
+    } catch (e) {
+      // a stage whose labels did not get written is no stage: the status goes back too, so GitHub matches the move the page rolls back
+      // (the unstaged status when there was none: a status cannot be cleared; as `handOver` does)
+      if (stage && before !== status) {
+        const back = before ?? board.workflow.unstagedStatus;
+        try {
+          await source.setStatus(c.var.repo, c.var.n, back);
+          board.patch(c.var.repo, c.var.n, (i) => (i.status = back));
+        } catch (r) {
+          const why = (x: unknown) => (x instanceof Error ? x.message : String(x));
+          throw new Error(`${why(e)}; ${c.var.repo}#${c.var.n} keeps the status ${status}: ${why(r)}`);
+        }
+      }
+      throw e;
+    }
     board.patch(c.var.repo, c.var.n, (i) => (i.labels = [...new Set([...i.labels.filter((l) => !remove.includes(l)), ...add])]));
     // a move out of Todo: its status goes back with the labels (after them, so a failure here leaves the labels shown as written)
     if (!stage && status !== undefined && (await source.setStatus(c.var.repo, c.var.n, status))) board.patch(c.var.repo, c.var.n, (i) => (i.status = status));

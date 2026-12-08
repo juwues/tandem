@@ -344,6 +344,41 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     expect(await card(101)).toMatchObject({ phase: "Backlog", inbox: true, status: null });
   });
 
+  it("a stage whose label write fails puts the previous status back: GitHub and the Board stay unstaged (#58 review)", async () => {
+    const statuses: string[] = [];
+    const real = source.setStatus.bind(source);
+    vi.spyOn(source, "setStatus").mockImplementation(async (...a) => (statuses.push(a[2]), real(...a)));
+    vi.spyOn(source, "addLabels").mockRejectedValueOnce(new Error("GitHub 502"));
+    // an Inbox Card without a status: it goes back to the unstaged status (a status cannot be cleared)
+    const res = await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" });
+    expect(res.status).toBe(500);
+    expect(statuses).toEqual(["Todo", "Backlog"]);
+    expect(await card(101)).toMatchObject({ phase: "Backlog", status: "Backlog", inbox: true });
+    // a Card that had a status gets that one back; a removeLabel failure counts the same
+    statuses.length = 0;
+    await source.setStatus("acme/app", 103, "Backlog");
+    await board.refreshAll(false);
+    statuses.length = 0;
+    vi.spyOn(source, "removeLabel").mockRejectedValueOnce(new Error("GitHub 502"));
+    expect((await post("/api/cards/acme/app/103/labels", { add: [], remove: ["needs-spec"], status: "Todo" })).status).toBe(500);
+    expect(statuses).toEqual(["Todo", "Backlog"]);
+    expect((await card(103)).status).toBe("Backlog");
+    // the status cannot go back either: the answer names both, and the Board shows the staged status GitHub holds
+    vi.spyOn(source, "addLabels").mockRejectedValueOnce(new Error("GitHub 502"));
+    vi.spyOn(source, "setStatus").mockImplementation(async (...a) => {
+      if (a[2] === "Backlog") throw new Error("GitHub 503");
+      return real(...a);
+    });
+    const both = await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" });
+    expect(both.status).toBe(500);
+    expect((await both.json()).error).toBe("GitHub 502; acme/app#101 keeps the status Todo: GitHub 503");
+    expect((await card(101)).status).toBe("Todo");
+    vi.spyOn(source, "setStatus").mockImplementation(real);
+    // and a later stage that works still stages
+    expect((await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" })).status).toBe(200);
+    expect(await card(101)).toMatchObject({ phase: "Todo", status: "Todo" });
+  });
+
   it("a status changed on GitHub reaches the Board with the next poll", async () => {
     expect((await card(103)).phase).toBe("Backlog");
     await source.setStatus("acme/app", 103, "In progress"); // an agent, or the developer on github.com
