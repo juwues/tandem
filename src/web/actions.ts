@@ -8,7 +8,7 @@ import { keyCaps, BINDINGS, runBinding } from "./keys.ts";
 import type { PanelKeys } from "./panelKeys.ts";
 import { FOLDS, refreshFromGitHub, useStore, type View } from "./store.ts";
 import { markSelectionSeen } from "./seen.ts";
-import { runMove, runTriage, type MoveEntry, type TriageEntry } from "./triage.ts";
+import { runMove, runStart, runTriage, type MoveEntry, type TriageEntry } from "./triage.ts";
 import { startCoordinator } from "./components/CardPane.tsx";
 import { undoLatest } from "./ui/Toast.tsx";
 
@@ -58,6 +58,8 @@ export interface ActionCtx {
   focusKeys: { id: string; label: string; key?: string }[];
   /** the triage entries that do something for the targets (marked Cards, else the open Card) */
   triage: { targets: number; moves: MoveEntry[]; entries: TriageEntry[]; seen: boolean; unseen: boolean };
+  /** Cards in Todo the Board shows ("Start Todo Cards", #57); 0 hides the entry */
+  todo?: number;
   setTheme: (t: "light" | "dark" | null) => void;
 }
 
@@ -123,6 +125,7 @@ export function paletteActions(c: ActionCtx): PaletteAction[] {
   add({ id: "shortcuts", group: "Actions", label: "Keyboard shortcuts", binding: "shortcuts", search: "keys help overview", run: () => s().setShortcuts(true) });
   if (c.canUndo) add({ id: "undo", group: "Actions", label: "Undo the last change", binding: "undo", search: "toast", run: () => void undoLatest() });
   add({ id: "refresh", group: "Actions", label: "Refresh from GitHub", run: () => void refreshFromGitHub() });
+  if (c.todo && !c.focus) add({ id: "start-todo", group: "Actions", label: `Start Todo Cards (${c.todo})`, search: "send push coordinator staged pickup", run: () => void runStart() });
   if (c.repoCount > 1)
     add({ id: "lanes", group: "Actions", label: c.lanes ? "Show Board as one list" : "Group Board by repo", search: "board lanes one list", run: () => s().setLanes(!c.lanes) });
   add({ id: "theme-light", group: "Actions", label: "Theme: light", run: () => c.setTheme("light") });

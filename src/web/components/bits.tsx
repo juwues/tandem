@@ -7,8 +7,8 @@ import { ago } from "../ago.ts";
 import { nextStepNote } from "../../core/card.ts";
 
 export const PHASE_COLOR: Record<Phase, string> = {
-  Inbox: "var(--phase-inbox)",
   Backlog: "var(--phase-backlog)",
+  Todo: "var(--phase-todo)",
   "UX Design": "var(--phase-design)",
   Build: "var(--phase-build)",
   Done: "var(--phase-done)",

@@ -56,6 +56,7 @@
   /* Phase (progression: neutral, cool, violet, gold, green) */
   --phase-inbox: light-dark(oklch(0.7 0.01 270), oklch(0.6 0.01 270));
   --phase-backlog: light-dark(oklch(0.66 0.06 235), oklch(0.66 0.07 235));
+  --phase-todo: light-dark(oklch(0.62 0.12 200), oklch(0.7 0.11 200));
   --phase-design: light-dark(oklch(0.6 0.16 305), oklch(0.7 0.15 305));
   --phase-build: light-dark(oklch(0.74 0.14 88), oklch(0.8 0.14 88));
   --phase-done: light-dark(oklch(0.62 0.14 155), oklch(0.72 0.15 155));
@@ -1854,3 +1855,10 @@ button.focus-next:hover { background: var(--bg-hover); }
 .legend-group + .legend-group { padding-left: var(--s-4); box-shadow: -1px 0 0 color-mix(in oklch, var(--on-stage) 22%, transparent); }
 .legend-group > b { font-weight: 600; color: var(--on-stage); }
 .legend-group > span { display: inline-flex; align-items: center; gap: 4px; }
+
+/* ---- Board columns bound to GitHub's status (#57): the Inbox group atop Backlog, Start on the Todo head ---- */
+.column-head .head-act { margin: -3px 0 -3px auto; height: 20px; padding: 0 8px; font-size: var(--fs-xs); }
+.column-head .head-act[aria-disabled] { opacity: 0.6; cursor: progress; }
+.inbox-group { display: flex; flex-direction: column; gap: var(--s-2); padding-bottom: var(--s-2); margin-bottom: var(--s-1); border-bottom: 1px dashed var(--border-strong); }
+.inbox-group .done-head { color: var(--text-muted); }
+.column-note { font-size: var(--fs-xs); color: var(--text-faint); padding: 0 var(--s-1) var(--s-1); line-height: 1.4; }

@@ -25,10 +25,10 @@ describe("Board grouped by repo (#36)", () => {
   const a1 = card(A, "Backlog", { updatedAt: "2026-11-01T10:00:00Z" });
   const b1 = card(B, "Backlog", { updatedAt: "2026-11-04T10:00:00Z" });
   const a2 = card(A, "Backlog", { updatedAt: "2026-11-02T10:00:00Z" });
-  const bInbox = card(B, "Inbox");
+  const bInbox = card(B, "Backlog", { inbox: true });
   const cards = [a1, b1, a2, bInbox];
   const lanes = { repos: [A, B], collapsed: {} as Record<string, boolean> };
-  const backlog = (g: Card[][]) => (g[1] ?? []).map((c) => c.key);
+  const backlog = (g: Card[][]) => (g[0] ?? []).map((c) => c.key).filter((k) => k !== bInbox.key);
 
   it("without lanes a column reads in Board order across repos", () => {
     expect(backlog(board.boardNavGroups(cards, {}))).toEqual([b1.key, a2.key, a1.key]);
@@ -36,13 +36,17 @@ describe("Board grouped by repo (#36)", () => {
 
   it("with lanes a column reads lane by lane, each lane in Board order", () => {
     expect(backlog(board.boardNavGroups(cards, {}, lanes))).toEqual([a2.key, a1.key, b1.key]);
-    expect(keys(board.boardNavGroups(cards, {}, lanes))[0]).toEqual([bInbox.key]);
+    // B's lane: its Inbox group first, then its triaged Cards (#57)
+    expect(keys(board.boardNavGroups(cards, {}, lanes))[0]).toEqual([a2.key, a1.key, bInbox.key, b1.key]);
+    // a closed Inbox group drops out of j/k
+    expect(keys(board.boardNavGroups(cards, {}, lanes, false))[0]).toEqual([a2.key, a1.key, b1.key]);
   });
 
   it("a collapsed lane drops out of j/k and ⌘A", () => {
     const collapsed = { repos: [A, B], collapsed: { [A]: true } };
     expect(backlog(board.boardNavGroups(cards, {}, collapsed))).toEqual([b1.key]);
     expect(board.boardNavOrder(cards, {}, collapsed).map((c) => c.key)).toEqual([bInbox.key, b1.key]);
+    expect(board.boardNavOrder(cards, {}).map((c) => c.key).slice(0, 2)).toEqual([bInbox.key, b1.key]); // the Inbox group leads Backlog
   });
 
   it("laneView: off, or fewer than two repos shown, is one list", () => {
@@ -76,6 +80,8 @@ describe("Board grouped by repo (#36)", () => {
       store.useStore.setState({ board: { cards, repos: [A, B] } as never, pending: {}, repoFilter: null, lanes: true, view: "board", selected: a2.key, marked: [] });
       sel.extendSelection(1);
       expect(store.useStore.getState().selected).toBe(a1.key);
+      sel.extendSelection(1);
+      expect(store.useStore.getState().selected).toBe(bInbox.key); // B's Inbox group leads its Backlog cell (#57)
       sel.extendSelection(1);
       expect(store.useStore.getState().selected).toBe(b1.key);
     });

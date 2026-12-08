@@ -26,7 +26,7 @@ const prevented = (page: Page, key: string) =>
 test("Board j/k/arrows keep the selected Card in view and focused, so Enter acts on the Card the pane shows (U5)", async ({ page }) => {
   await page.setViewportSize({ width: 1440, height: 420 }); // short: the Inbox column scrolls
   await toBoard(page);
-  const inbox = page.getByTestId("column-Inbox");
+  const inbox = page.getByTestId("column-Backlog").getByTestId("inbox-group");
   const total = await inbox.locator(".card").count();
   expect(total).toBeGreaterThan(5);
   await inbox.locator(".card").first().click();
@@ -98,7 +98,8 @@ test("Card keys and the Selection bar are not live where there are no Cards: Set
 
 test("⌘A marks the open Card's whole Board column, Esc clears (U17)", async ({ page }) => {
   await toBoard(page);
-  const inbox = page.getByTestId("column-Inbox");
+  // the whole Backlog column: its Inbox group and the triaged Cards (#57)
+  const inbox = page.getByTestId("column-Backlog");
   const total = await inbox.locator(".card").count();
   await inbox.locator(".card").nth(1).click();
   await page.keyboard.press("ControlOrMeta+a");

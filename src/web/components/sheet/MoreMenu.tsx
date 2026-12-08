@@ -33,7 +33,7 @@ export function MoreMenu({ card }: { card: Card }) {
   const live: Record<string, () => void> = { [keyOf("open")]: () => void window.open(card.url, "_blank") };
   if (open && !card.fog) for (const s of STEPS) if (!blocked(`next-${s}`)) live[entry(`next-${s}`).key] = () => run(`next-${s}`);
   if (open && !holdWhy) live[entry("hold").key] = () => run("hold");
-  const fogItem = open && (card.phase === "Inbox" || card.fog); // marked in the Inbox, cleared wherever the mark is
+  const fogItem = open && (card.inbox || card.fog); // marked in the Inbox group, cleared wherever the mark is
   if (fogItem) live[entry("fog").key] = () => run("fog");
   return (
     <Menu

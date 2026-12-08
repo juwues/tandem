@@ -21,12 +21,20 @@ One repo's part of the Board when "Group by repo" is on: a collapsible head (rep
 _Avoid_: swimlane, group (Done days are groups)
 
 **Phase**:
-The rough stage of development a Card is in, which is its Board column: Inbox, Backlog, UX Design, Build, Done.
+The rough stage of development a Card is in, which is its Board column, bound to GitHub's issue status (#57): Backlog, Todo, UX Design, Build, Done.
 _Avoid_: column, status, lane
 
-**Handed**:
-A Backlog Card the developer gave to an agent ("Hand to agent") that no agent has started yet. On GitHub it is the issue status Todo (ADR 0006); once work starts, the Phase says so.
-_Avoid_: assigned, queued, started
+**Inbox**:
+The untriaged Cards: a group at the top of the Backlog column ("Inbox N", collapsible), not a Phase. A Card is there while it carries the `inbox` label or has no Next step (no lane label, or needs direction).
+_Avoid_: triage column
+
+**Staged**:
+A Card in Todo: the developer put it there (a move to Todo, or Hand to agent) for agents and other humans to pick up. On GitHub it is the issue status Todo (ADR 0006); nothing is sent until Start. It stays in Todo until an agent sets In progress.
+_Avoid_: handed, queued, assigned
+
+**Start**:
+"Start N" on the Todo head (palette "Start Todo Cards"): a Push of every Card in Todo to the running coordinator, also of one sent before. "Hand to agent" (`a`) is stage and Start for one Card.
+_Avoid_: launch, run
 
 **Next step**:
 The stage an agent or the developer takes next on a Card (design, specify, build), independent of its Phase. Spec, implementation and technical review are all activities inside the Build Phase.

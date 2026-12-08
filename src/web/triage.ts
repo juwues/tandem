@@ -3,8 +3,8 @@
 import { useMemo } from "react";
 import type { WorkflowConfig } from "../core/config.ts";
 import { NO_RUN, PHASES, type Card, type NextStep } from "../core/types.ts";
-import { handNotice, invertChange, moveNotice, planMove, planTriage, relabel, skipReason, type MovePlan, type MoveTarget, type Plan, type TriageAction, type Unreached } from "../core/triage.ts";
-import { api, currentCards, useCards, dropPending, useStore, writeCard, type PushResult } from "./store.ts";
+import { handNotice, invertChange, moveNotice, moveRefusal, planMove, planTriage, relabel, sendNotice, skipReason, type MovePlan, type MoveTarget, type Plan, type TriageAction, type Unreached } from "../core/triage.ts";
+import { api, currentCards, useCards, dropPending, useStore, write, writeCard, type PushResult } from "./store.ts";
 
 export interface TriageEntry {
   id: string;
@@ -81,8 +81,8 @@ function summary(action: string, plan: Plan, total: number, failed: string[], fi
   return `${done} of ${total} updated${skipped}${unchanged}${bad}`;
 }
 
-/** How a Card looks from "Hand to agent" on, until the snapshot shows the status GitHub has. */
-export const handedPatch = (cfg: WorkflowConfig): Partial<Card> => ({ status: cfg.handedStatus, handed: true });
+/** How a Card looks from "Hand to agent" on (staged in Todo, #57), until the snapshot shows the status GitHub has. */
+export const handedPatch = (card: Card, cfg: WorkflowConfig): Partial<Card> => relabel(card, { add: [], remove: [], status: cfg.stagedStatus }, cfg);
 
 /** Run a triage action on `only` (a Card's own buttons) or the current targets (keys, palette): optimistic, written per Card, rolled back per Card on failure. */
 export async function runTriage(entry: TriageEntry, only?: Card[]) {
@@ -101,7 +101,7 @@ export async function runTriage(entry: TriageEntry, only?: Card[]) {
       if (hand) {
         // the Card shows as handed at once (the server sets the handed status before it pushes); a failed write or a Push that did not
         // arrive takes it back: the patch is rolled back, or the next snapshot carries the status the server restored
-        const res = await writeCard(card, handedPatch(cfg), () => api.post(`${api.cardPath(card)}/start`));
+        const res = await writeCard(card, handedPatch(card, cfg), () => api.post(`${api.cardPath(card)}/start`));
         if (!res.ok) return void failed.push(res.error);
         const { push, restoreError } = res.value as { push: PushResult | null; restoreError?: string | null };
         // only "no Run found" offers a start; a Push Orca did not take says why (starting a coordinator would not fix it)
@@ -114,7 +114,6 @@ export async function runTriage(entry: TriageEntry, only?: Card[]) {
         return;
       }
       const res = await writeCard(card, relabel(card, change, cfg), () => api.post(`${api.cardPath(card)}/labels`, change));
-      // a Next step or hold re-steers a handed Card: `change.status` takes its handed status back with the labels
       if (!res.ok) failed.push(res.error);
     }),
   );
@@ -124,7 +123,7 @@ export async function runTriage(entry: TriageEntry, only?: Card[]) {
   if (!only) s.clearMarks();
 }
 
-// ---- Moving Cards between Inbox and Backlog (Selection bar, drop, keys, palette) ----
+// ---- Moving Cards: Backlog, Todo and the Inbox group (Selection bar, drop, keys, palette; #57) ----
 
 export interface MoveEntry {
   id: string;
@@ -133,11 +132,14 @@ export interface MoveEntry {
   to: MoveTarget;
 }
 
-/** `m` and `i`: Move to Backlog (with the bar's Next step) and Move to Inbox. */
+/** `m`, `t` and `i`: Move to Backlog (with the bar's Next step), Move to Todo (stages, sends nothing) and Move to Inbox. */
 export const MOVE_ENTRIES: MoveEntry[] = [
   { id: "move-backlog", label: "Move to Backlog", key: "m", to: "Backlog" },
+  { id: "move-todo", label: "Move to Todo", key: "t", to: "Todo" },
   { id: "move-inbox", label: "Move to Inbox", key: "i", to: "Inbox" },
 ];
+
+export const moveEntry = (to: MoveTarget) => MOVE_ENTRIES.find((e) => e.to === to)!;
 
 export const moveForKey = (key: string) => MOVE_ENTRIES.find((e) => e.key === key);
 
@@ -147,9 +149,7 @@ export const stepOf = (choice: NextStep | "keep"): NextStep | undefined => (choi
 /** Why a move would change nothing for `targets`, or null when at least one Card moves (buttons disable on a reason, with it as the title). */
 export function moveBlocked(to: MoveTarget, targets: Card[], cfg: Parameters<typeof planMove>[2], choice: NextStep | "keep"): string | null {
   const plan = planMove(targets, to, cfg, stepOf(choice));
-  if (plan.steps.length) return null;
-  if (plan.skipped.length) return `Not applicable: ${[...new Set(plan.skipped.map((x) => x.reason))].join(", ")}`;
-  return `Already in ${to}`;
+  return plan.steps.length ? null : moveRefusal(plan, to);
 }
 
 /** Move `cards` (default: the marked Cards, else the open Card): optimistic per Card, one notice with Undo, the selection cleared. */
@@ -174,7 +174,7 @@ export async function runMove(to: MoveTarget, only?: Card[]) {
         const errors: string[] = [];
         void Promise.all(
           moved.map(async ({ card, change }) => {
-            const back = invertChange(change);
+            const back = invertChange(change, card, cfg);
             const fresh = currentCards(useStore.getState()).find((c) => c.key === card.key) ?? card;
             const res = await writeCard(fresh, relabel(fresh, back, cfg), () => api.post(`${api.cardPath(card)}/labels`, back));
             if (!res.ok) errors.push(res.error);
@@ -184,4 +184,47 @@ export async function runMove(to: MoveTarget, only?: Card[]) {
     : undefined;
   useStore.getState().setNotice({ key: (moved[0]?.card ?? targets[0]!).key, text: moveNotice(plan, to, cfg, failed), canStart: false, failed: failed.length > 0, undo });
   useStore.getState().clearMarks();
+}
+
+// ---- Start: every Card in Todo to the coordinator (#57) ----
+
+/** The Cards "Start N" sends: every open Card in Todo the Board shows (the Repo filter applies), in Board order. */
+export const todoCards = (cards: Card[]): Card[] => cards.filter((c) => c.phase === "Todo" && c.state === "open");
+
+/**
+ * "Start N" and the palette's "Start Todo Cards": one Push per Card in Todo to the running coordinator, one notice. Every Card in Todo goes,
+ * also one sent before (D4: nothing on GitHub says "sent"). The Cards stay in Todo either way (the status is already Todo, so a Push that
+ * does not arrive puts nothing back); no Run: the notice offers Start coordinator with their numbers. Runs once at a time (`starting`).
+ */
+export async function runStart(only?: Card[]) {
+  const s = useStore.getState();
+  const cards = only ?? todoCards(currentCards(s));
+  if (!cards.length || s.starting) return;
+  s.setStarting(true);
+  const sent: Card[] = [];
+  const undelivered: Card[] = [];
+  const unreached: Unreached[] = [];
+  const failed: string[] = [];
+  try {
+    await Promise.all(
+      cards.map(async (card) => {
+        const res = await write(() => api.post<{ push: PushResult | null; restoreError?: string | null }>(`${api.cardPath(card)}/start`), { notify: false });
+        if (!res.ok) return void failed.push(`${card.repo.split("/")[1]}#${card.number}: ${res.error}`);
+        const push = res.value.push;
+        if (push?.delivered) sent.push(card);
+        else if (push?.reason && push.reason !== NO_RUN) unreached.push({ card, reason: push.reason });
+        else undelivered.push(card);
+      }),
+    );
+  } finally {
+    useStore.getState().setStarting(false);
+  }
+  const order = (list: Card[]) => cards.filter((c) => list.includes(c));
+  useStore.getState().setNotice({
+    key: (undelivered[0] ?? cards[0]!).key,
+    text: sendNotice(order(sent), order(undelivered), failed, unreached),
+    canStart: undelivered.length > 0,
+    start: order(undelivered),
+    failed: failed.length > 0 || unreached.length > 0,
+  });
 }

@@ -5,6 +5,7 @@ import { PHASES, type Card, type Phase } from "../../core/types.ts";
 import { dragCards, dropBlocked, startDrag } from "../drag.ts";
 import { clickCard, keyFocus } from "../select.ts";
 import { useLaneView, useStore, type LaneView } from "../store.ts";
+import { runStart, todoCards } from "../triage.ts";
 import { CardChips, Chevron, PhaseDot, RepoTag, ago } from "./bits.tsx";
 
 /** The Done column: Look first, then one group per closing day (collapsed until opened). */
@@ -13,12 +14,22 @@ export function doneLayout(cards: Card[], openDays: Record<string, boolean>) {
   return { look, days: groupByDay(rest).map((d) => ({ ...d, open: !!openDays[d.day] })) };
 }
 
+/** The Backlog column (#57): the untriaged Cards (the "Inbox" group, shown first) and the triaged ones, each in Board order. */
+export function backlogLayout(cards: Card[]) {
+  const col = cards.filter((c) => c.phase === "Backlog").sort(boardOrder);
+  return { inbox: col.filter((c) => c.inbox), triaged: col.filter((c) => !c.inbox) };
+}
+
 /**
- * The columns' Cards in screen order, as far as they are on screen (Cards in collapsed days and collapsed lanes are not).
- * Grouped by repo (`lanes`), a column reads lane by lane, each lane with its own Look group and days.
+ * The columns' Cards in screen order, as far as they are on screen (Cards in collapsed days, a collapsed Inbox group and collapsed lanes are not).
+ * Grouped by repo (`lanes`), a column reads lane by lane, each lane with its own Inbox group, Look group and days.
  */
-export function boardNavGroups(cards: Card[], openDays: Record<string, boolean>, lanes: LaneView | null = null): Card[][] {
+export function boardNavGroups(cards: Card[], openDays: Record<string, boolean>, lanes: LaneView | null = null, inboxOpen = true): Card[][] {
   const column = (list: Card[], p: Phase) => {
+    if (p === "Backlog") {
+      const { inbox, triaged } = backlogLayout(list);
+      return [...(inboxOpen ? inbox : []), ...triaged];
+    }
     if (p !== "Done") return list.filter((c) => c.phase === p).sort(boardOrder);
     const { look, days } = doneLayout(list, openDays);
     return [...look, ...days.filter((d) => d.open).flatMap((d) => d.cards)];
@@ -27,7 +38,8 @@ export function boardNavGroups(cards: Card[], openDays: Record<string, boolean>,
 }
 
 /** All of them in one list (j/k skip Cards in collapsed days and lanes). */
-export const boardNavOrder = (cards: Card[], openDays: Record<string, boolean>, lanes: LaneView | null = null): Card[] => boardNavGroups(cards, openDays, lanes).flat();
+export const boardNavOrder = (cards: Card[], openDays: Record<string, boolean>, lanes: LaneView | null = null, inboxOpen = true): Card[] =>
+  boardNavGroups(cards, openDays, lanes, inboxOpen).flat();
 
 /** The Board is one tab stop (roving tabindex): the open Card, else the first on screen. j/k and the arrows move it. */
 const TabStop = createContext<string | null>(null);
@@ -108,6 +120,49 @@ function DoneColumn({ cards }: { cards: Card[] }) {
   );
 }
 
+/** The untriaged Cards atop the Backlog column (#57): "Inbox N" with a chevron (the Done column's group shape); open or closed is remembered. */
+function InboxGroup({ cards }: { cards: Card[] }) {
+  const open = useStore((s) => s.inboxOpen);
+  const setOpen = useStore((s) => s.setInboxOpen);
+  const selected = useStore((s) => s.selected);
+  // a Card selected from elsewhere (palette, notification) in the closed group opens it, as Done opens its day
+  useEffect(() => {
+    if (!open && cards.some((c) => c.key === selected)) setOpen(true);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [selected]);
+  if (!cards.length) return null;
+  return (
+    <div className="inbox-group" data-testid="inbox-group">
+      <button className="done-head" aria-expanded={open} onClick={() => setOpen(!open)}>
+        <Chevron open={open} />
+        Inbox
+        <span className="faint">{cards.length}</span>
+      </button>
+      {open && cards.map((c) => <BoardCard key={c.key} card={c} />)}
+    </div>
+  );
+}
+
+/** "Start N" on the Todo head (#57): every Card in Todo to the coordinator, one Push each; it waits while a Start runs. */
+function StartButton({ cards }: { cards: Card[] }) {
+  const starting = useStore((s) => s.starting);
+  const todo = todoCards(cards);
+  if (!todo.length) return null;
+  return (
+    <button
+      className="btn head-act"
+      data-testid="start-todo"
+      aria-disabled={starting || undefined}
+      title="Sends every Card in Todo to the coordinator (also ones sent before)"
+      onClick={() => {
+        if (!starting) void runStart(todo);
+      }}
+    >
+      {starting ? "Starting…" : `Start ${todo.length}`}
+    </button>
+  );
+}
+
 /** What counts as "on" something in the Board: a click anywhere else is on empty space. */
 const ON_SOMETHING = ".card, .column-head, .done-head, .lane-head, .drop-note, button, a, input, select, textarea";
 const onEmptySpace = (e: Pick<MouseEvent, "target">) => !(e.target as Element).closest(ON_SOMETHING);
@@ -155,9 +210,13 @@ export function useVerdicts(cards: Card[]): Verdicts | null {
 /** Valid targets light up, the others dim and say why (when the pointer is over them). */
 const dropState = (verdicts: Verdicts | null, phase: Phase, over: Phase | null) => (!verdicts ? undefined : verdicts[phase] ? "no" : over === phase ? "over" : "ok");
 
+/** The drop note's invitation where a drop would move the Cards: Todo stages them (#57). */
+const dropInvite = (phase: Phase, n: number) => (phase === "Todo" ? `Stage ${n} ${n === 1 ? "Card" : "Cards"} for pickup` : `Move ${n} ${n === 1 ? "Card" : "Cards"} here`);
+
 function Column({ phase, cards, head, testId, lane, verdicts }: { phase: Phase; cards: Card[]; head: boolean; testId?: string; lane?: string; verdicts: Verdicts | null }) {
   const drag = useStore((s) => s.drag);
   const col = cards.filter((c) => c.phase === phase).sort(boardOrder);
+  const backlog = phase === "Backlog" ? backlogLayout(cards) : null;
   const why = verdicts?.[phase];
   // grouped by repo the note shows in the lane under the pointer only
   const here = drag?.over === phase && (lane === undefined || drag.lane === lane);
@@ -168,14 +227,29 @@ function Column({ phase, cards, head, testId, lane, verdicts }: { phase: Phase; 
           <PhaseDot phase={phase} />
           {phase}
           <span className="faint">{col.length}</span>
+          {phase === "Todo" && <StartButton cards={col} />}
         </div>
       )}
       {drag && here && (
         <div className="drop-note" data-no={why ? "" : undefined} data-testid="drop-note">
-          {why ?? `Move ${drag.keys.length} ${drag.keys.length === 1 ? "Card" : "Cards"} here`}
+          {why ?? dropInvite(phase, drag.keys.length)}
         </div>
       )}
-      {phase === "Done" ? col.length > 0 && <DoneColumn cards={cards} /> : col.map((c) => <BoardCard key={c.key} card={c} />)}
+      {phase === "Todo" && head && col.length === 0 && !(drag && here) && (
+        <div className="column-note" data-testid="todo-empty">
+          Drop a Card here to stage it for pickup.
+        </div>
+      )}
+      {backlog ? (
+        <>
+          <InboxGroup cards={backlog.inbox} />
+          {backlog.triaged.map((c) => <BoardCard key={c.key} card={c} />)}
+        </>
+      ) : phase === "Done" ? (
+        col.length > 0 && <DoneColumn cards={cards} />
+      ) : (
+        col.map((c) => <BoardCard key={c.key} card={c} />)
+      )}
     </section>
   );
 }
@@ -183,11 +257,12 @@ function Column({ phase, cards, head, testId, lane, verdicts }: { phase: Phase; 
 export function BoardView({ cards }: { cards: Card[] }) {
   const selected = useStore((s) => s.selected);
   const openDays = useStore((s) => s.openDays);
+  const inboxOpen = useStore((s) => s.inboxOpen);
   const lanes = useLaneView();
   const stop = useMemo(() => {
-    const order = boardNavOrder(cards, openDays, lanes);
+    const order = boardNavOrder(cards, openDays, lanes, inboxOpen);
     return order.find((c) => c.key === selected)?.key ?? order[0]?.key ?? null;
-  }, [cards, openDays, lanes, selected]);
+  }, [cards, openDays, lanes, selected, inboxOpen]);
   return (
     <TabStop.Provider value={stop}>
       <Board cards={cards} />
@@ -261,6 +336,7 @@ function Board({ cards }: { cards: Card[] }) {
                 <PhaseDot phase={p} />
                 {p}
                 <span className="faint">{cards.filter((c) => c.phase === p).length}</span>
+                {p === "Todo" && <StartButton cards={cards} />}
               </div>
             ))}
           </div>

@@ -14,7 +14,7 @@ const centre = async (loc: ReturnType<Page["locator"]>) => {
 };
 /** Press on the Card and move a little past the drag threshold. */
 const pickUp = async (page: Page, n: number | string) => {
-  const target = typeof n === "number" ? card(page, n) : page.getByTestId("column-Inbox").locator(".card").first();
+  const target = typeof n === "number" ? card(page, n) : page.getByTestId("column-Backlog").getByTestId("inbox-group").locator(".card").first();
   await target.scrollIntoViewIfNeeded(); // the one wanted can sit below the fold
   const c = await centre(target);
   await page.mouse.move(c.x, c.y);
@@ -45,7 +45,7 @@ const settles = async (page: Page) => {
 test("targets (#49): a Card that cannot move has no valid column, and the column says why", async ({ page }) => {
   await toBoard(page);
   await pickUp(page, 127); // Build
-  for (const phase of ["Inbox", "Backlog"]) {
+  for (const phase of ["Backlog", "Todo"]) {
     const col = page.getByTestId(`column-${phase}`);
     await page.mouse.move((await centre(col)).x, 400, { steps: 4 });
     await expect(col).toHaveAttribute("data-drop", "no");
@@ -63,25 +63,29 @@ test("targets (#49): a Card that cannot move has no valid column, and the column
   await pickUp(page, 127);
   await page.mouse.move((await centre(page.getByTestId("column-Build"))).x, 400, { steps: 4 });
   await page.mouse.up();
-  await expect(toast(page, "Agents move Cards here: use Hand to agent")).toBeVisible();
+  await expect(toast(page, "Agents move Cards here: stage in Todo, then Start")).toBeVisible();
 });
 
-test("targets (#49): the set decides: a fog Card cannot go to Backlog, its own column is no target, a movable Card has one", async ({ page }) => {
+test("targets (#49, #57): the set decides: a fog Card can go nowhere and says why, a movable Card has both targets", async ({ page }) => {
   await toBoard(page);
-  const inbox = page.getByTestId("column-Inbox");
+  const inbox = page.getByTestId("column-Backlog").getByTestId("inbox-group");
   const backlog = page.getByTestId("column-Backlog");
-  await pickUp(page, 116); // Inbox, needs direction
+  const todo = page.getByTestId("column-Todo");
+  await pickUp(page, 116); // the Inbox group, needs direction
   await page.mouse.move((await centre(backlog)).x, 400, { steps: 4 });
   await expect(backlog).toHaveAttribute("data-drop", "no");
   await expect(page.getByTestId("drop-note")).toHaveText("Not applicable: needs direction");
-  await page.mouse.move((await centre(inbox)).x, 400, { steps: 4 });
-  await expect(inbox).toHaveAttribute("data-drop", "no");
-  await expect(page.getByTestId("drop-note")).toHaveText("Already in Inbox");
+  await page.mouse.move((await centre(todo)).x, 400, { steps: 4 });
+  await expect(todo).toHaveAttribute("data-drop", "no");
+  await expect(page.getByTestId("drop-note")).toHaveText("Needs direction: set the direction first");
   await page.keyboard.press("Escape");
   await expect(page.getByTestId("drag-ghost")).toHaveCount(0);
   await expect(page.locator("[data-drop]")).toHaveCount(0);
-  await pickUp(page, 150);
-  await expect(backlog).toHaveAttribute("data-drop", "ok");
+  await pickUp(page, 150); // the pointer is over its own column (Backlog), where a drop triages it
+  await expect(backlog).toHaveAttribute("data-drop", "over");
+  await expect(todo).toHaveAttribute("data-drop", "ok");
+  await page.mouse.move((await centre(todo)).x, 400, { steps: 4 });
+  await expect(page.getByTestId("drop-note")).toHaveText("Stage 1 Card for pickup");
   await page.mouse.move((await centre(backlog)).x, 400, { steps: 4 });
   await expect(backlog).toHaveAttribute("data-drop", "over");
   await expect(page.getByTestId("drop-note")).toHaveText("Move 1 Card here");

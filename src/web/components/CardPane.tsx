@@ -139,45 +139,33 @@ function Decided({ card, rounds, roundWaits, src, signal, keys }: { card: Card; 
   );
 }
 
-/** The one action of a Backlog Card nobody waits on: hand it to the coordinator with its Next step. Once handed (the issue's status says so, #18), it says so in place. */
+/**
+ * The one action of a Backlog or Todo Card nobody waits on (#57): Hand to agent stages it in Todo and sends it to the coordinator with its
+ * Next step; a Card already in Todo says so and its button sends it (Start, for this Card only). The button keeps its place, so focus stays.
+ */
 function HandRow({ card }: { card: Card }) {
   const cfg = useStore((s) => s.board?.workflow);
-  const isHanded = !!card.handed;
-  const handedRef = useRef<HTMLSpanElement>(null);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  /** the Hand button (or the handed text) holds the keyboard */
-  const refocus = useRef(false);
-  // the Hand button and the handed text swap places: keep the keyboard where it was (also when a failed Push or a hold swaps them back)
-  useEffect(() => {
-    if (isHanded && refocus.current) handedRef.current?.focus();
-    else if (!isHanded && refocus.current && document.activeElement === document.body) btnRef.current?.focus();
-    refocus.current = isHanded && document.activeElement === handedRef.current;
-  }, [isHanded]);
+  const staged = card.phase === "Todo";
   return (
     <div className="sheet-line" data-testid="hand-row">
       <span>
         Next step: <b>{card.nextStep ?? "not set"}</b>
       </span>
       <span className="spacer" />
-      {isHanded ? (
-        <span className="handed" data-testid="handed" tabIndex={-1} ref={handedRef}>
-          <span>Handed to the coordinator</span>
-          <span className="muted">Hold and release to hand again</span>
+      {staged && (
+        <span className="muted" data-testid="staged">
+          Staged in Todo
         </span>
-      ) : (
-        <Btn
-          ref={btnRef}
-          className="btn primary"
-          data-testid="hand"
-          onClick={() => {
-            refocus.current = true;
-            void runTriage(TRIAGE_ENTRIES.find((e) => e.id === "hand")!, [card]);
-          }}
-          why={actionBlocked({ kind: "hand" }, [card], cfg)}
-        >
-          Hand to agent <kbd>a</kbd>
-        </Btn>
       )}
+      <Btn
+        className="btn primary"
+        data-testid="hand"
+        title={staged ? "Send this Card to the coordinator (it stays in Todo)" : "Stage in Todo and send to the coordinator"}
+        onClick={() => void runTriage(TRIAGE_ENTRIES.find((e) => e.id === "hand")!, [card])}
+        why={actionBlocked({ kind: "hand" }, [card], cfg)}
+      >
+        {staged ? "Start" : "Hand to agent"} <kbd>a</kbd>
+      </Btn>
     </div>
   );
 }
@@ -312,7 +300,7 @@ export function CardPane({ cardKey, mode, onClose }: { cardKey: string; mode: "s
                 </span>
               </div>
             )}
-            {card.phase === "Backlog" && !card.waiting && !card.awaitingPickup && !card.fog && <HandRow key={card.key} card={card} />}
+            {(card.phase === "Backlog" || card.phase === "Todo") && !card.waiting && !card.awaitingPickup && !card.fog && <HandRow key={card.key} card={card} />}
             {card.fog && card.phase !== "Done" && <DirectionLine />}
           </div>
         )}
@@ -340,7 +328,7 @@ export function CardPane({ cardKey, mode, onClose }: { cardKey: string; mode: "s
   );
 }
 
-/** Start a coordinator per repo for these Cards, all repos at once (a Card's own button passes one Card). It starts with their numbers, so the server sets their handed status; repos that failed stay on the toast for a retry. */
+/** Start a coordinator per repo for these Cards, all repos at once (a Card's own button passes one Card). It starts with their numbers, so the server stages them in Todo; repos that failed stay on the toast for a retry. */
 export async function startCoordinator(cards: Card[]) {
   const { setNotice } = useStore.getState();
   const requests = startRequests(cards);
