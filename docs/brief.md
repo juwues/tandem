@@ -26,7 +26,7 @@ Secondary:
 
 6. **See what agents are doing**: which Cards are being worked on, parked or stuck, and when each last moved. Agent progress comes from the per-issue coordination log (contract item 5), shown on demand and kept out of the way of decisions.
 7. **Hand a Card to an agent**: start its Next step with a Push.
-8. **Triage**: move Inbox Cards into the Backlog, set a Next step, put Cards on hold, reprioritize.
+8. **Triage**: move Inbox Cards into the Backlog (or straight into Todo), set a Next step, put Cards on hold, reprioritize.
 9. **Capture an idea fast**, as a new issue straight from the Board.
 10. **Take a Look at finished work**: for Done Cards with UX impact, open the prepared preview URL and the final screenshots, then mark the Card Seen.
 11. _Removed (2026-11-24, #15): see wayfinder maps._ Wayfinder issues (`wayfinder:map`, `wayfinder:<kind>`) stay off the Board.
@@ -35,12 +35,12 @@ Secondary:
 
 ## Board model
 
-The Board shows Cards from the repos the developer opts into, across all of them in one view, with a repo filter. Columns are **Phases**:
+The Board shows Cards from the repos the developer opts into, across all of them in one view, with a repo filter. Columns are **Phases**, bound to GitHub's issue status (#57):
 
 | Phase | A Card is here when |
 |---|---|
-| Inbox | labelled `inbox`, or fog (`needs-direction`: the developer sets the direction) |
-| Backlog | triaged with a Next step, but no agent or round has started |
+| Backlog | status Backlog, no status, or a repo without statuses; the untriaged ones (`inbox`, no lane label, or fog: `needs-direction`) form the **Inbox** group at its top |
+| Todo | status Todo, open, not on hold, not needing direction: staged for agents and humans to pick up; "Start N" sends them to the coordinator |
 | UX Design | a design round is running or waiting on Feedback |
 | Build | specify, build or review is running, or a PR is open |
 | Done | PR merged and issue closed |
