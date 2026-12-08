@@ -64,4 +64,18 @@ describe("mergeWorkflow (#57)", () => {
   it("an override without phase rules keeps the default rules", () => {
     expect(mergeWorkflow({ seenRetentionDays: 3 }).phaseRules).toEqual(DEFAULT_WORKFLOW.phaseRules);
   });
+
+  it("an override with its own staged status and no phase rules gets the default Todo rule on that status (#58 review)", () => {
+    for (const override of [{ handedStatus: "Ready" }, { stagedStatus: "Ready" }]) {
+      const cfg = mergeWorkflow(override);
+      expect(cfg.stagedStatus).toBe("Ready");
+      expect(cfg.phaseRules.filter((r) => r.phase === "Todo").map((r) => r.when.anyStatus)).toEqual([["Ready"]]);
+      expect(buildCard(issue(["ready"], "Ready"), cfg, null)).toMatchObject({ phase: "Todo" });
+      expect(buildCard(issue(["ready"], "Todo"), cfg, null)).toMatchObject({ phase: "Backlog" });
+      expect(buildCard(issue(["ready", "on-hold"], "Ready"), cfg, null)).toMatchObject({ phase: "Backlog" });
+    }
+    // the defaults themselves are left alone
+    expect(DEFAULT_WORKFLOW.phaseRules.find((r) => r.phase === "Todo")!.when.anyStatus).toEqual(["Todo"]);
+    expect(mergeWorkflow({ stagedStatus: "Todo" }).phaseRules).toEqual(DEFAULT_WORKFLOW.phaseRules);
+  });
 });

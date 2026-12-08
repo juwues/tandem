@@ -127,13 +127,18 @@ export function mergeWorkflow(override: StoredWorkflow | undefined): WorkflowCon
   const merged: WorkflowConfig = { ...DEFAULT_WORKFLOW, ...rest };
   if (rest.stagedStatus === undefined && typeof handedStatus === "string") merged.stagedStatus = handedStatus;
   if (rest.unstagedStatus === undefined && typeof unhandedStatus === "string") merged.unstagedStatus = unhandedStatus;
-  if (!Array.isArray(phaseRules)) return merged;
+  // the default Todo rule reads the staged status: an override that renames it (old key or new) without rules of its own keeps a Todo column
+  const todoOn = (status: string): PhaseRule => ({ phase: "Todo", when: { ...TODO_RULE.when, anyStatus: [status] } });
+  if (!Array.isArray(phaseRules)) {
+    if (merged.stagedStatus !== DEFAULT_WORKFLOW.stagedStatus) merged.phaseRules = merged.phaseRules.map((r) => (r === TODO_RULE ? todoOn(merged.stagedStatus) : r));
+    return merged;
+  }
   const legacyInbox = phaseRules.filter((r) => r.phase === "Inbox").flatMap((r) => r.when.anyLabel ?? []);
   if (rest.inboxLabels === undefined && legacyInbox.length) merged.inboxLabels = [...new Set(legacyInbox)];
   const rules = phaseRules.filter((r): r is PhaseRule => r.phase !== "Inbox");
   if (!rules.some((r) => r.phase === "Todo")) {
     const at = rules.findIndex((r) => r.phase === "Backlog");
-    rules.splice(at < 0 ? rules.length : at, 0, { phase: "Todo", when: { ...TODO_RULE.when, anyStatus: [merged.stagedStatus] } });
+    rules.splice(at < 0 ? rules.length : at, 0, todoOn(merged.stagedStatus));
   }
   merged.phaseRules = rules;
   return merged;
