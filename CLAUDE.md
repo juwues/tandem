@@ -2,7 +2,7 @@
 
 A personal kanban board over GitHub issues where one developer steers agentic coding and gives Feedback without leaving the Board. What and why: `docs/brief.md`. Vocabulary: `GLOSSARY.md`, used in code, UI copy and issues. Decisions: `docs/adr/`. Workflow profile: `.claude/issue-workflow.md`.
 
-Issue and PR numbers `#n` up to 70 in code, docs and commit history refer to the private archive `jaylouiz/tandem-archive`: `gh issue view <n> -R jaylouiz/tandem-archive`.
+Issue and PR numbers `#n` up to 70 in code, docs and commit history refer to the private archive `juwues/tandem-archive`: `gh issue view <n> -R juwues/tandem-archive`.
 
 ## Commands
 

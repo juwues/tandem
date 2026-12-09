@@ -6,7 +6,7 @@ Use the vocabulary in [`GLOSSARY.md`](../GLOSSARY.md) everywhere: code, UI copy,
 
 ## Why it exists
 
-The developer runs coding agents through their own workflow ([agent-workflow](https://github.com/jaylouiz/agent-workflow) skills, driven by Orca and Claude Code). Agents work on GitHub issues and stop when they need a human: a decision request, a design round to react to, a PR to approve. Today that feedback is scattered across GitHub notifications, issue comments, screenshots that are awkward to browse, and terminals. Tandem gives the human one seat: see what waits on them, answer it in place, and have the agent pick the answer up without being pinged.
+The developer runs coding agents through their own workflow ([agent-workflow](https://github.com/juwues/agent-workflow) skills, driven by Orca and Claude Code). Agents work on GitHub issues and stop when they need a human: a decision request, a design round to react to, a PR to approve. Today that feedback is scattered across GitHub notifications, issue comments, screenshots that are awkward to browse, and terminals. Tandem gives the human one seat: see what waits on them, answer it in place, and have the agent pick the answer up without being pinged.
 
 ## User
 
@@ -69,11 +69,11 @@ Tandem has **no agent operations layer of its own**: it does not run, host or su
 
 Tandem relies on these. File them as issues in the agent-workflow repo; Tandem only consumes the result.
 
-1. **Phase labels** ([agent-workflow#7](https://github.com/jaylouiz/agent-workflow/issues/7)): a label scheme that maps cleanly to the Phases and the Next step. An overhaul of the current lane labels (`needs-design`, `needs-spec`, `ready`, holds) is allowed.
-2. **`ux-impact` label** ([agent-workflow#8](https://github.com/jaylouiz/agent-workflow/issues/8)), set by the Build agent when a change touches UI.
-3. **Look comment** ([agent-workflow#9](https://github.com/jaylouiz/agent-workflow/issues/9)): Build leaves a marked comment with a preview URL seeded to show the change, final screenshots, and what to check.
-4. **Machine-readable design rounds** ([agent-workflow#10](https://github.com/jaylouiz/agent-workflow/issues/10)): screenshots in a round comment are marked by variant and viewport, so Tandem can build the gallery.
-5. **Human-readable issue threads** ([agent-workflow#11](https://github.com/jaylouiz/agent-workflow/issues/11)): only what a human reads or a decision rests on stays on the issue (body, design rounds, decision requests and answers, agent decisions, Look, one closing summary), each in a fixed short structure. Agent-to-agent coordination (stage starts, progress, fix rounds, resume notes) moves to a temporary per-issue Markdown log outside the repo, which Tandem may read locally.
+1. **Phase labels** ([agent-workflow#7](https://github.com/juwues/agent-workflow/issues/7)): a label scheme that maps cleanly to the Phases and the Next step. An overhaul of the current lane labels (`needs-design`, `needs-spec`, `ready`, holds) is allowed.
+2. **`ux-impact` label** ([agent-workflow#8](https://github.com/juwues/agent-workflow/issues/8)), set by the Build agent when a change touches UI.
+3. **Look comment** ([agent-workflow#9](https://github.com/juwues/agent-workflow/issues/9)): Build leaves a marked comment with a preview URL seeded to show the change, final screenshots, and what to check.
+4. **Machine-readable design rounds** ([agent-workflow#10](https://github.com/juwues/agent-workflow/issues/10)): screenshots in a round comment are marked by variant and viewport, so Tandem can build the gallery.
+5. **Human-readable issue threads** ([agent-workflow#11](https://github.com/juwues/agent-workflow/issues/11)): only what a human reads or a decision rests on stays on the issue (body, design rounds, decision requests and answers, agent decisions, Look, one closing summary), each in a fixed short structure. Agent-to-agent coordination (stage starts, progress, fix rounds, resume notes) moves to a temporary per-issue Markdown log outside the repo, which Tandem may read locally.
 
 ## Decide yourself
 

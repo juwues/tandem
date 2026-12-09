@@ -22,4 +22,4 @@ During `npm run dev` the Vite page on its own port (default 5317) is an allowed 
 
 ## Reporting a vulnerability
 
-Please report it privately through GitHub's [private vulnerability reporting](https://github.com/jaylouiz/tandem/security/advisories/new) (Security tab → "Report a vulnerability"), not in a public issue. Include the steps to reproduce and the version (`git rev-parse HEAD`). You will get an answer as soon as I can; this is a personal project without a support schedule.
+Please report it privately through GitHub's [private vulnerability reporting](https://github.com/juwues/tandem/security/advisories/new) (Security tab → "Report a vulnerability"), not in a public issue. Include the steps to reproduce and the version (`git rev-parse HEAD`). You will get an answer as soon as I can; this is a personal project without a support schedule.

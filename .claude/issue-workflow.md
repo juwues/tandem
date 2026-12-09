@@ -2,7 +2,7 @@
 
 <!-- profile-template: 1 -->
 
-<!-- Read by the agent-workflow skills (https://github.com/jaylouiz/agent-workflow). Project facts only; commands and
+<!-- Read by the agent-workflow skills (https://github.com/juwues/agent-workflow). Project facts only; commands and
      invariants live in CLAUDE.md. -->
 
 ## Labels

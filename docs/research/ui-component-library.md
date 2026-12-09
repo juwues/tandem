@@ -183,7 +183,7 @@ Legend: **Y** = provided and meets the criterion per docs/source; **P** = partia
 
 ## 4. Mapping to #41 to #46
 
-ACs from `gh issue view 41..46` on jaylouiz/tandem.
+ACs from `gh issue view 41..46` on juwues/tandem.
 
 ### 4.1 Recommended: Base UI
 
