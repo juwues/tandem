@@ -58,7 +58,7 @@ Own components in `src/web/components/`; `cmdk` for the command palette (https:/
 - host: `TANDEM_SOURCE=fixture TANDEM_PORT=<port> TANDEM_WEB_PORT=<port+100> npm run dev`, then `http://localhost:<port+100>/?variant=<key>` (HMR); demo data, fake Push
 - switcher: `src/web/prototype/Switcher.tsx`, created on the first proto branch (fixed bottom pill, ← key →, updates `?variant=`); not on main
 - branch: `proto/<n>-<slug>`, own worktree, never merged
-- share: the local URL and the start command; when a preview deploy is asked for, `scripts/deploy-preview.sh proto-<n>` (or `pr-<n>`): builds the static demo and publishes it under `/tandem/<name>/` on gh-pages (demo data only, runs in the page)
+- share: hosted preview `https://juwues.github.io/tandem/proto-<n>/` (`proto-serve.sh hosted`, the config's `wf_proto_preview_url`: every Design round publishes the worktree's static demo to the public gh-pages, demo data only, runs in the page; the sweep removes it when the issue closes), plus the local URL and start command as fallback. A PR preview only when asked: `scripts/deploy-preview.sh pr-<n>` (`--remove <name>` takes one down)
 - data: fixtures only (`src/core/fixtures.ts`); extend them on the proto branch when a variant needs more states; numbers stay unique (unit-tested). Fixture moves live in the dev server's memory: `curl -X POST localhost:<port>/api/fixture/reset` (or a restart) before each screenshot. Vite and tsx watch miss edits in an Orca worktree: restart the dev server before each screenshot pass and check `/api/board` shows the new fixture first
 - look (Build's Look comment): `Preview:` is the local start command plus URL; `Path:` the route and query
 
