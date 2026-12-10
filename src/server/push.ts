@@ -15,6 +15,8 @@ interface Coordinator {
   terminal: string | null;
   /** the terminal's checkout, or the repo's main checkout where the chat is open */
   worktreePath: string;
+  /** a chat Run: when its chat was last seen open (ms); carried over a failed chat lookup only for STALE_MS after it */
+  seenAt?: number;
 }
 
 export type PushEvent = "feedback" | "start";
@@ -193,7 +195,7 @@ export class OrcaPusher implements Pusher {
           // could not read this Run: what we knew about it stands while its chat is still open
           const open = new Set(chats.main.values());
           const known = Object.values(this.cache?.value ?? {}).find((c) => c.runId === r.id && c.terminal === null && open.has(c.worktreePath));
-          if (known && !value[known.repo]) value[known.repo] = known;
+          if (known && !value[known.repo]) value[known.repo] = { ...known, seenAt: Date.now() }; // its chat was just seen open
           continue;
         }
         // a Run with no workers yet belongs to no repo (asked again on the next lookup)
@@ -204,9 +206,10 @@ export class OrcaPusher implements Pusher {
       const main = chats.main.get(repoId);
       if (!main) continue;
       const repo = await this.slug(main);
-      if (repo && !value[repo]) value[repo] = { runId: r.id, repo, terminal: null, worktreePath: main };
+      if (repo && !value[repo]) value[repo] = { runId: r.id, repo, terminal: null, worktreePath: main, seenAt: Date.now() };
     }
-    if (chats?.failed) for (const c of Object.values(this.cache?.value ?? {})) if (c.terminal === null && !value[c.repo]) value[c.repo] = c;
+    // a chat that cannot be checked stands only as long as an unreachable Orca's last answer does: then the Push says why
+    if (chats?.failed) for (const c of Object.values(this.cache?.value ?? {})) if (c.terminal === null && Date.now() - (c.seenAt ?? 0) < STALE_MS && !value[c.repo]) value[c.repo] = c;
     return { at: unread ? Date.now() - FRESH_MS + RETRY_MS : Date.now(), value, paths, problem: unread };
   }
 

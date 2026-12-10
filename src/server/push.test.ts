@@ -296,6 +296,25 @@ describe("a coordinator in an Orca chat (#64): its Run has no coordinator_handle
     expect(await send(new OrcaPusher(o.run))).toMatchObject({ delivered: true, runId: "run_chat" });
   });
 
+  it("a chat Run known before stands for 2 min while Orca cannot list its chats, not for ever: then the Push says why", async () => {
+    const o = chatStub();
+    const p = new OrcaPusher(o.run);
+    expect(await send(p)).toMatchObject({ delivered: true, runId: "run_chat" });
+    o.failing.add("agent list"); // and meanwhile the chat may have closed: it cannot be checked
+    for (let t = 0; t < 100_000; t += 20_000) {
+      vi.advanceTimersByTime(20_000);
+      expect(await send(p)).toMatchObject({ delivered: true, runId: "run_chat" });
+    }
+    // every lookup in between carried it on: the bound runs from when its chat was last seen open, not from the last lookup
+    vi.advanceTimersByTime(25_000);
+    expect(await send(p)).toEqual({ delivered: false, runId: null, reason: "could not ask Orca for its chats: orca agent list timed out" });
+    expect(o.sends()).toHaveLength(6);
+    // once the chats can be listed again it is found as before
+    o.failing.clear();
+    vi.advanceTimersByTime(2_500);
+    expect(await send(p)).toMatchObject({ delivered: true, runId: "run_chat" });
+  });
+
   for (const call of ["agent list", "repo list"])
     it(`a failed ${call} loses no terminal Run and keeps the chat Run it knew; a repo it cannot rule out says why, not none`, async () => {
       const o = chatStub();
