@@ -4,10 +4,10 @@
 import { create } from "zustand";
 import { feedbackComment, type Feedback } from "../../core/answer.ts";
 import { kindOf, type Kind } from "../../core/ask.ts";
-import type { Card } from "../../core/types.ts";
+import { NO_RUN, type Card } from "../../core/types.ts";
 import { VERDICTS, type SendVia } from "../feedback/answers.ts";
 import { markSeen } from "../seen.ts";
-import { currentCards, useStore, type Fold } from "../store.ts";
+import { currentCards, useStore, type Fold, type Given, type PushResult } from "../store.ts";
 
 export const LEFT_KEY = "tandem.focus.left";
 
@@ -21,6 +21,8 @@ export interface ReceiptEntry {
   comment: string | null;
   /** what the answer set off, in a few words */
   effect: string;
+  /** why no Push went out for this answer (it is on GitHub, but no coordinator was told), or null when it was pushed or nothing was written (#64) */
+  unpushed: string | null;
 }
 
 export type Stage = "start" | "ask" | "end";
@@ -88,7 +90,21 @@ useStore.subscribe((s, was) => {
   useFocus.setState(fresh());
 });
 
-const receiptOf = (card: Card, comment: string | null, effect: string): ReceiptEntry => ({ key: card.key, title: card.title, repo: card.repo, number: card.number, kind: kindOf(card) ?? "look", comment, effect });
+const receiptOf = (card: Card, comment: string | null, effect: string, unpushed: string | null = null): ReceiptEntry => ({ key: card.key, title: card.title, repo: card.repo, number: card.number, kind: kindOf(card) ?? "look", comment, effect, unpushed });
+
+/** Why a written answer's Push did not go out, in the words of the toast ("Feedback given, not pushed: …"); null when it went out. */
+export function unpushedWhy(card: Card, push: PushResult | null): string | null {
+  if (!push) return "Push was off";
+  if (push.delivered) return null;
+  return push.reason === NO_RUN || !push.reason ? `${NO_RUN} for ${card.repo.split("/")[1]}` : push.reason;
+}
+
+/** The receipt's closing line: "The agents take it from here" only when every answer's Push went out (#64). */
+export function receiptLine(receipt: ReceiptEntry[], counted: string) {
+  const n = receipt.filter((r) => r.unpushed !== null).length;
+  if (!n) return `${counted}. The agents take it from here.`;
+  return `${counted}. ${n} not pushed: ${n === 1 ? "it waits" : "they wait"} on GitHub until a coordinator picks ${n === 1 ? "it" : "them"} up.`;
+}
 
 /** What an answer sets off, for the receipt. */
 export function effectOf(f: Feedback): string {
@@ -113,10 +129,11 @@ export const focusSend: SendVia = async (card, feedback, run) => {
     return Object.keys(rest).length ? rest : NO_NOTES;
   };
   useFocus.setState((s) => ({ sending: { ...s.sending, [card.key]: card }, failed: without(s.failed) }));
-  let sent = false;
+  let given: Given = false;
   try {
-    sent = await run();
+    given = await run();
   } finally {
+    const sent = !!given;
     useFocus.setState((s) => {
       const { [card.key]: _, ...rest } = s.sending;
       const on = useStore.getState().focus; // only a visit that is still on keeps the line: leaving Focus started a new session
@@ -124,11 +141,11 @@ export const focusSend: SendVia = async (card, feedback, run) => {
         sending: Object.keys(rest).length ? rest : NO_SENDS,
         failed: !sent && on ? { ...s.failed, [card.key]: true } : s.failed,
         // every comment written is a line of its own: a Card answered twice in one visit (D1, then D2) shows both
-        receipt: sent && on ? [...s.receipt, receiptOf(card, feedbackComment(feedback), effectOf(feedback))] : s.receipt,
+        receipt: given && on ? [...s.receipt, receiptOf(card, feedbackComment(feedback), effectOf(feedback), unpushedWhy(card, given.push))] : s.receipt,
       };
     });
   }
-  return sent;
+  return !!given;
 };
 
 /** Mark the Look Seen from Focus: quiet (the next Card says it), and on the receipt once it is written. Nothing goes to GitHub. */

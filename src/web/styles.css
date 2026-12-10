@@ -1656,6 +1656,9 @@ button.focus-next:hover { background: var(--bg-hover); }
 .receipt code { padding: 4px 8px; color: var(--text); }
 .receipt-state { display: inline-flex; align-items: center; gap: 6px; margin-top: 2px; font-size: var(--fs-sm); color: var(--text-muted); white-space: nowrap; }
 .receipt-state i { width: 6px; height: 6px; border-radius: 50%; background: var(--ok); }
+/* on GitHub, but no coordinator was told (#64): it waits */
+.receipt li[data-pushed="false"] .receipt-state i { background: var(--waiting); }
+.receipt-unpushed { color: var(--waiting); }
 
 /* the Card behind the ask: a drawer over the right edge, a dialog like any other (Esc closes it first) */
 .focus-drawer { position: fixed; inset: var(--s-3) var(--s-3) var(--s-3) auto; z-index: 21; width: min(520px, 60vw); display: flex; border-radius: 12px; background: var(--bg-panel); box-shadow: var(--elev-3); overflow: hidden; }
