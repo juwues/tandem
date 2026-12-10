@@ -19,6 +19,10 @@ export const readFile = async (path: string): Promise<string> => {
   if (path.endsWith("acme/app/112.md")) return log112;
   throw missing(path);
 };
+// push.ts reads coordinator registrations: the demo's Push is the FakePusher, so this is never asked
+export const readdir = async (path: string): Promise<never> => {
+  throw missing(path);
+};
 export const stat = async (path: string): Promise<never> => {
   throw missing(path);
 };

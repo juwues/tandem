@@ -415,7 +415,7 @@ test("the end is a receipt: every Card answered in this Focus with the comment w
     if (route.request().method() !== "POST" || first) return route.fallback();
     first = route.request().url();
     const res = await route.fetch();
-    await route.fulfill({ response: res, json: { ...(await res.json()), push: { delivered: false, runId: null, reason: "no Orca Run found" } } });
+    await route.fulfill({ response: res, json: { ...(await res.json()), push: { delivered: false, runId: null, reason: "no coordinator chat registered" } } });
   });
   await page.goto("/waiting");
   await loaded(page);
@@ -448,7 +448,7 @@ test("the end is a receipt: every Card answered in this Focus with the comment w
     else {
       await expect(line.locator("code")).toHaveText(/^(Decision D\d+: \S+|R\d+:\n- pick: \S+)/);
       await expect(line).toContainText("Sent");
-      if (Number(key.split("#")[1]) === unpushed) await expect(line).toContainText("Not pushed (no Orca Run found for app): it waits on GitHub for the coordinator");
+      if (Number(key.split("#")[1]) === unpushed) await expect(line).toContainText("Not pushed (no coordinator chat registered for app): it waits on GitHub for the coordinator");
       else await expect(line).not.toContainText("Not pushed");
     }
   }

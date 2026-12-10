@@ -145,9 +145,9 @@ describe("hand to agent: notice and coordinator start", () => {
   it("says what was handed over and where no Run was found to send to", () => {
     expect(handNotice([a], [])).toBe("Handed to the coordinator · specify");
     expect(handNotice([a, b], [])).toBe("Handed to the coordinator · 2 Cards");
-    expect(handNotice([], [a])).toBe("Not handed: no Orca Run found for app");
-    expect(handNotice([a], [b])).toBe("Handed 1 Card to the coordinator; no Orca Run found for other");
-    expect(handNotice([], [a, b])).toBe("No Orca Run found for app, other");
+    expect(handNotice([], [a])).toBe("Not handed: no coordinator chat registered for app");
+    expect(handNotice([a], [b])).toBe("Handed 1 Card to the coordinator; no coordinator chat registered for other");
+    expect(handNotice([], [a, b])).toBe("No coordinator chat registered for app, other");
   });
   it("starts one coordinator per repo with every undelivered Card of that repo", () => {
     expect(startRequests([a, b, c])).toEqual([
@@ -234,8 +234,8 @@ describe("handed to the coordinator", () => {
     expect(handNotice([], [], ["boom"])).toBe("Failed: boom");
     expect(handNotice([], [], ["boom", "x"])).toBe("2 failed: boom");
     expect(handNotice([a], [], ["boom"])).toBe("Handed to the coordinator · specify; 1 failed: boom");
-    expect(handNotice([a], [b], ["boom"])).toBe("Handed 1 Card to the coordinator; no Orca Run found for other; 1 failed: boom");
-    expect(handNotice([], [b], ["boom"])).toBe("No Orca Run found for other; 1 failed: boom");
+    expect(handNotice([a], [b], ["boom"])).toBe("Handed 1 Card to the coordinator; no coordinator chat registered for other; 1 failed: boom");
+    expect(handNotice([], [b], ["boom"])).toBe("No coordinator chat registered for other; 1 failed: boom");
   });
   it("names an unreachable Orca instead of saying no Run was found, and does not count it for Start coordinator (#63)", () => {
     const a = card(103);
@@ -245,10 +245,10 @@ describe("handed to the coordinator", () => {
     expect(handNotice([], [], [], [{ card: a, reason: why }])).toBe(`Not handed over (${why})`);
     expect(handNotice([], [], [], [{ card: a, reason: why }, { card: b, reason: why }])).toBe(`2 Cards not handed over (${why})`);
     expect(handNotice([a], [], [], [{ card: b, reason: why }])).toBe(`Handed 1 Card to the coordinator; 1 Card not handed over (${why})`);
-    expect(handNotice([], [a], [], [{ card: b, reason: why }])).toBe(`No Orca Run found for app; 1 Card not handed over (${why})`);
-    expect(handNotice([a], [b], [], [{ card: c, reason: why }])).toBe(`Handed 1 Card to the coordinator; no Orca Run found for other; 1 Card not handed over (${why})`);
+    expect(handNotice([], [a], [], [{ card: b, reason: why }])).toBe(`No coordinator chat registered for app; 1 Card not handed over (${why})`);
+    expect(handNotice([a], [b], [], [{ card: c, reason: why }])).toBe(`Handed 1 Card to the coordinator; no coordinator chat registered for other; 1 Card not handed over (${why})`);
     expect(handNotice([], [], ["boom"], [{ card: a, reason: why }])).toBe(`Not handed over (${why}); 1 failed: boom`);
-    expect(handNotice([], [a], [], [])).toBe("Not handed: no Orca Run found for app");
+    expect(handNotice([], [a], [], [])).toBe("Not handed: no coordinator chat registered for app");
   });
   it("reports which repos started and which did not", () => {
     expect(startNotice(["a", "b"], [])).toBe("Coordinator starting for a, b");
@@ -358,8 +358,8 @@ describe("sendNotice (Start N, #57)", () => {
   it("names the Cards sent, and what did not reach a coordinator", () => {
     expect(sendNotice([a, c], [])).toBe("Sent 2 Cards to the coordinator (#103 #8)");
     expect(sendNotice([a], [])).toBe("Sent 1 Card to the coordinator (#103)");
-    expect(sendNotice([a], [b])).toBe("Sent 1 Card to the coordinator (#103); 1 Card not sent: no Orca Run found for other");
-    expect(sendNotice([], [a, b])).toBe("2 Cards not sent: no Orca Run found for app, other");
+    expect(sendNotice([a], [b])).toBe("Sent 1 Card to the coordinator (#103); 1 Card not sent: no coordinator chat registered for other");
+    expect(sendNotice([], [a, b])).toBe("2 Cards not sent: no coordinator chat registered for app, other");
     expect(sendNotice([], [], ["app#103: boom"], [{ card: a, reason: "Orca down" }])).toBe("1 Card not sent (Orca down); 1 failed: app#103: boom");
     expect(sendNotice([], [])).toBe("Nothing to send");
   });

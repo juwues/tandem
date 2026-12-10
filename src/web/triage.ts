@@ -104,7 +104,7 @@ export async function runTriage(entry: TriageEntry, only?: Card[]) {
         const res = await writeCard(card, handedPatch(card, cfg), () => api.post(`${api.cardPath(card)}/start`));
         if (!res.ok) return void failed.push(res.error);
         const { push, restoreError } = res.value as { push: PushResult | null; restoreError?: string | null };
-        // only "no Run found" offers a start; a Push Orca did not take says why (starting a coordinator would not fix it)
+        // only "no coordinator chat registered" offers a start; a Push Orca did not take says why (starting a coordinator would not fix it)
         if (push?.delivered) handed.push(card);
         else if (push?.reason && push.reason !== NO_RUN) unreached.push({ card, reason: push.reason });
         else undelivered.push(card);
@@ -194,7 +194,7 @@ export const todoCards = (cards: Card[]): Card[] => cards.filter((c) => c.phase 
 /**
  * "Start N" and the palette's "Start Todo Cards": one Push per Card in Todo to the running coordinator, one notice. Every Card in Todo goes,
  * also one sent before (D4: nothing on GitHub says "sent"). The Cards stay in Todo either way (the status is already Todo, so a Push that
- * does not arrive puts nothing back); no Run: the notice offers Start coordinator with their numbers. Runs once at a time (`starting`).
+ * does not arrive puts nothing back); no coordinator chat: the notice offers Start coordinator with their numbers. Runs once at a time (`starting`).
  */
 export async function runStart(only?: Card[]) {
   const s = useStore.getState();

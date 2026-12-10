@@ -63,13 +63,13 @@ describe("Hand to agent: handed state", () => {
     vi.stubGlobal("fetch", reply({ push: { delivered: false, runId: null, reason: NO_RUN }, restoreError: null }));
     await triage.runTriage(hand(), [b]);
     expect(shown(b).phase).toBe("Backlog");
-    expect(store.useStore.getState().notice).toMatchObject({ text: "Not handed: no Orca Run found for without", canStart: true, start: [b] });
+    expect(store.useStore.getState().notice).toMatchObject({ text: "Not handed: no coordinator chat registered for without", canStart: true, start: [b] });
   });
 
   it("an undelivered Push whose status could not be put back says so", async () => {
     vi.stubGlobal("fetch", reply({ push: { delivered: false, runId: null, reason: NO_RUN }, restoreError: "o/without#2 keeps the status Todo: boom" }));
     await triage.runTriage(hand(), [b]);
-    expect(store.useStore.getState().notice).toMatchObject({ text: "No Orca Run found for without; 1 failed: o/without#2 keeps the status Todo: boom", failed: true });
+    expect(store.useStore.getState().notice).toMatchObject({ text: "No coordinator chat registered for without; 1 failed: o/without#2 keeps the status Todo: boom", failed: true });
   });
 
   it("an unreachable Orca rolls back, names Orca and does not offer Start coordinator (#63)", async () => {
@@ -90,7 +90,7 @@ describe("Hand to agent: handed state", () => {
     await triage.runTriage(hand(), [a, b, c]);
     expect([a, b, c].map((x) => shown(x).phase)).toEqual(["Todo", "Backlog", "Backlog"]);
     expect(store.useStore.getState().notice).toMatchObject({
-      text: `Handed 1 Card to the coordinator; no Orca Run found for without; 1 Card not handed over (${why})`,
+      text: `Handed 1 Card to the coordinator; no coordinator chat registered for without; 1 Card not handed over (${why})`,
       canStart: true,
       start: [b],
     });
@@ -100,7 +100,7 @@ describe("Hand to agent: handed state", () => {
     vi.stubGlobal("fetch", async (url: string) => (url.includes("/o/with/") ? reply({ push: { delivered: true } })() : reply({ push: { delivered: false } })()));
     await triage.runTriage(hand(), [a, b]);
     expect([a, b].map((x) => shown(x).phase)).toEqual(["Todo", "Backlog"]);
-    expect(store.useStore.getState().notice?.text).toBe("Handed 1 Card to the coordinator; no Orca Run found for without");
+    expect(store.useStore.getState().notice?.text).toBe("Handed 1 Card to the coordinator; no coordinator chat registered for without");
   });
 });
 
@@ -295,7 +295,7 @@ describe("Start N: every Card in Todo to the coordinator (#57)", () => {
     vi.stubGlobal("fetch", async (url: string) => (urls.push(url), reply({ push: url.includes("/o/with/") ? { delivered: true } : { delivered: false, reason: NO_RUN } })()));
     await triage.runStart();
     expect(urls.sort()).toEqual(["/api/cards/o/with/1/start", "/api/cards/o/without/2/start"]);
-    expect(store.useStore.getState().notice).toMatchObject({ text: "Sent 1 Card to the coordinator (#1); 1 Card not sent: no Orca Run found for without", canStart: true, start: [b] });
+    expect(store.useStore.getState().notice).toMatchObject({ text: "Sent 1 Card to the coordinator (#1); 1 Card not sent: no coordinator chat registered for without", canStart: true, start: [b] });
     expect([shown(a).phase, shown(b).phase]).toEqual(["Todo", "Todo"]);
     expect(store.useStore.getState().starting).toBe(false);
   });

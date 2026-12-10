@@ -225,13 +225,13 @@ export function moveNotice(plan: MovePlan, to: MoveTarget, cfg: WorkflowConfig, 
 
 const repoName = (card: Card) => card.repo.split("/")[1]!;
 
-/** A Card whose Push Orca did not take for another reason than "no Orca Run found" (Orca unreachable, a Run unreadable): starting a coordinator would not help. */
+/** A Card whose Push did not go out for another reason than `NO_RUN` (Orca unreachable, a send Orca did not take): starting a coordinator would not help. */
 export interface Unreached {
   card: Card;
   reason: string;
 }
 
-/** The notice after "Hand to agent": what reached a coordinator, for which repos no Run was found to send to, which Pushes failed on Orca itself (`unreached`, with the first reason), and what failed. */
+/** The notice after "Hand to agent": what reached a coordinator, for which repos no coordinator chat is registered, which Pushes failed on Orca itself (`unreached`, with the first reason), and what failed. */
 export function handNotice(handed: Card[], undelivered: Card[], failed: string[] = [], unreached: Unreached[] = []): string {
   const bad = failed.length ? `${failed.length} failed: ${failed[0]}` : "";
   if (!handed.length && !undelivered.length && !unreached.length) return failed.length === 1 ? `Failed: ${failed[0]}` : bad;
@@ -242,7 +242,7 @@ export function handNotice(handed: Card[], undelivered: Card[], failed: string[]
   else if (handed.length) parts.push(`Handed ${handed.length} ${handed.length === 1 ? "Card" : "Cards"} to the coordinator`);
   if (undelivered.length) {
     const bare = !handed.length && !unreached.length && repos.length === 1 && undelivered.length === 1 && !failed.length;
-    parts.push(bare ? `Not handed: ${NO_RUN} for ${repos[0]}` : `${parts.length ? "no" : "No"} Orca Run found for ${repos.join(", ")}`);
+    parts.push(bare ? `Not handed: ${NO_RUN} for ${repos[0]}` : `${parts.length ? "no" : "No"} coordinator chat registered for ${repos.join(", ")}`);
   }
   if (unreached.length) {
     const who = only && unreached.length === 1 ? "Not handed over" : `${unreached.length} ${unreached.length === 1 ? "Card" : "Cards"} not handed over`;
@@ -252,7 +252,7 @@ export function handNotice(handed: Card[], undelivered: Card[], failed: string[]
   return parts.join("; ");
 }
 
-/** The notice after "Start N" (#57): which Cards reached a coordinator, for which repos no Run was found, which Pushes Orca did not take, what failed. */
+/** The notice after "Start N" (#57): which Cards reached a coordinator, for which repos no coordinator chat is registered, which Pushes Orca did not take, what failed. */
 export function sendNotice(sent: Card[], undelivered: Card[], failed: string[] = [], unreached: Unreached[] = []): string {
   const nums = (cs: Card[]) => cs.map((c) => `#${c.number}`).join(" ");
   const n = (k: number) => `${k} ${k === 1 ? "Card" : "Cards"}`;

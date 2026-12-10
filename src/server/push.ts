@@ -1,23 +1,15 @@
 // Push: tell the running coordinator (agent-workflow's /aw-coordinate) that Feedback arrived or a Card should start
-// (ADR 0003). Tandem never types into terminals and never runs agents itself; it only sends an Orca
-// orchestration message to the coordinator's Run, or launches a coordinator when the developer asks.
+// (ADR 0003, board client contract v2). Tandem never types into terminals and never runs agents itself: it sends one chat
+// message to the coordinator chat the repo's registration names, or launches a coordinator when the developer asks.
 import { execFile } from "node:child_process";
+import { readdir, readFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { join } from "node:path";
 import { promisify } from "node:util";
 
 import { DEFAULT_WORKFLOW } from "../core/config.ts";
+import { parseRegistration, pickRegistration, type Registration } from "../core/contract.ts";
 import { NO_RUN } from "../core/types.ts";
-
-/** The Run a Push for a repo is sent to: found at the moment of the Push, never shown as a state (#14). */
-interface Coordinator {
-  runId: string;
-  repo: string;
-  /** the coordinator's terminal; null for a coordinator that runs as an Orca chat (its Run has no `coordinator_handle`, #64) */
-  terminal: string | null;
-  /** the terminal's checkout, or the repo's main checkout where the chat is open */
-  worktreePath: string;
-  /** a chat Run: when its chat was last seen open (ms); carried over a failed chat lookup only for STALE_MS after it */
-  seenAt?: number;
-}
 
 export type PushEvent = "feedback" | "start";
 
@@ -47,6 +39,9 @@ export function coordinatorPrompt(command: string, numbers: number[]) {
   return `${cmd} ${numbers.map((n) => `#${n}`).join(" ")}`;
 }
 
+/** The chat message of a Push (contract v2): the subject as its first line, the body after it. */
+export const pushMessage = (repo: string, n: number, event: PushEvent, text: string) => `${pushSubject(repo, n, event)}\n${pushBody(repo, n, event, text)}`;
+
 export function pushBody(repo: string, n: number, event: PushEvent, text: string) {
   return event === "feedback"
     ? `Feedback given on ${repo}#${n} (${text}). Sweep \`decide.sh status\` and resume the issue as for an answered decision.`
@@ -61,8 +56,26 @@ function slugFromRemote(url: string): string | null {
 /** The `orca` binary: injectable so tests never call the real one. */
 export type Exec = (cmd: string, args: string[], opts?: { timeout?: number }) => Promise<{ stdout: string }>;
 
+/** Orca's own message from its JSON answer, if the text is one. */
+function orcaError(stdout: string): string | null {
+  try {
+    const parsed = JSON.parse(stdout) as { ok?: boolean; error?: { message?: unknown } };
+    return parsed.ok === false && typeof parsed.error?.message === "string" ? parsed.error.message : null;
+  } catch {
+    return null;
+  }
+}
+
 async function orca<T>(run: Exec, args: string[]): Promise<T> {
-  const { stdout } = await run("orca", [...args, "--json"], { timeout: 15_000 });
+  let stdout: string;
+  try {
+    ({ stdout } = await run("orca", [...args, "--json"], { timeout: 15_000 }));
+  } catch (e) {
+    // a refused call exits 1 with its JSON on stdout: its message, not "Command failed: orca … <the whole message text>"
+    const out = (e as { stdout?: unknown }).stdout;
+    const message = typeof out === "string" ? orcaError(out) : null;
+    throw message ? new Error(message) : e;
+  }
   const parsed = JSON.parse(stdout) as { ok: boolean; result: T; error?: { message: string } };
   if (!parsed.ok) throw new Error(parsed.error?.message ?? `orca ${args.join(" ")} failed`);
   return parsed.result;
@@ -70,51 +83,98 @@ async function orca<T>(run: Exec, args: string[]): Promise<T> {
 
 const reasonOf = (e: unknown) => (e instanceof Error ? e.message : String(e));
 
-interface Detected {
+/** Where coordinators register (contract v2): `WF_RUNS_DIR` from the environment only, else `~/.claude/aw-runs`. */
+export const runsDir = () => process.env.WF_RUNS_DIR || join(homedir(), ".claude", "aw-runs");
+
+/** Every registration in `dir` that parses; none when the directory is missing or unreadable. Tandem never writes or deletes one. */
+async function readRegistrations(dir: string): Promise<Registration[]> {
+  let names: string[];
+  try {
+    names = await readdir(dir);
+  } catch {
+    return [];
+  }
+  const regs = await Promise.all(
+    names
+      // register.sh's temp files start with a dot
+      .filter((n) => n.endsWith(".json") && !n.startsWith("."))
+      .map((n) => readFile(join(dir, n), "utf8").then(parseRegistration, () => null)),
+  );
+  return regs.filter((r): r is Registration => r !== null);
+}
+
+/** One answer from Orca, cached: `problem` is set when it is an older answer standing in for a call that failed. */
+interface Answer<T> {
   at: number;
-  value: Record<string, Coordinator>;
-  paths: Record<string, string>;
-  /** set when this is not a complete answer about now (Orca unreachable, or a Run could not be read): "none for a repo" is then not known */
+  value: T;
   problem?: string;
 }
 
 const FRESH_MS = 15_000;
-/** a lookup that could not finish is tried again this soon (not after FRESH_MS) */
-const RETRY_MS = 2_000;
-/** when Orca cannot be asked, the last answer stands this long: "could not ask" is not "none running" */
+/** when Orca cannot be asked, the last answer stands this long: "could not ask" is not "none" */
 const STALE_MS = 120_000;
-/** Runs read per lookup, newest first: run-list returns 10 without `--limit` (#64) */
-export const RUN_LIMIT = 100;
-/** worker rows read to tell a chat-coordinated Run's repo */
-const WORKER_ROWS = 20;
 
-/** Orca's repo id in a worktree id (`<repoId>::<path>`); a folder workspace has none */
-const repoIdOf = (worktreeId: string | null | undefined) => (worktreeId?.includes("::") ? worktreeId.slice(0, worktreeId.indexOf("::")) : null);
+/** A cached Orca call: one at a time, fresh for FRESH_MS, the last answer standing in for a failed call up to STALE_MS. */
+class Cached<T> {
+  private last: Answer<T> | null = null;
+  private inflight: Promise<Answer<T>> | null = null;
+  constructor(private ask: () => Promise<T>) {}
 
-function mostFrequent(ids: (string | null)[]): string | null {
-  const n = new Map<string, number>();
-  for (const id of ids) if (id) n.set(id, (n.get(id) ?? 0) + 1);
-  let best: string | null = null;
-  for (const [id, k] of n) if (best === null || k > n.get(best)!) best = id;
-  return best;
+  /** the last answer Orca gave, if any */
+  get current() {
+    return this.last;
+  }
+
+  /** `fresh` skips the cache. Throws only when Orca cannot be asked and there is no recent answer. */
+  get(fresh = false): Promise<Answer<T>> {
+    if (!fresh && this.last && Date.now() - this.last.at < FRESH_MS) return Promise.resolve(this.last);
+    this.inflight ??= this.ask()
+      .then(
+        (value) => (this.last = { at: Date.now(), value }),
+        (e) => {
+          if (this.last && Date.now() - this.last.at < STALE_MS) return { ...this.last, problem: `could not reach Orca: ${reasonOf(e)}` };
+          throw e;
+        },
+      )
+      .finally(() => (this.inflight = null));
+    return this.inflight;
+  }
 }
 
 /**
- * Finds the Run to send to, only when a Push is sent (and the checkout paths Orca knows, for Settings). The Board never shows
- * whether a coordinator runs (#14): the lookup can miss one. A lookup that fails keeps the last answer instead of turning into "none found".
- *
- * Two kinds of coordinator (ADR 0003): one in a terminal (its Run's `coordinator_handle` is that terminal, live while it is connected), and
- * one in an Orca chat (#64): its Run has no handle, and Orca does not tell an outside caller which chat it is. Such a Run belongs to the repo
- * its workers' worktrees are in, and counts as live while a chat is open in that repo's main checkout. The newest live Run per repo wins.
+ * The Push of contract v2 (#66): the coordinator chat comes from the registrations a coordinator writes
+ * (`${WF_RUNS_DIR:-~/.claude/aw-runs}/<run_id>.json`), never from guessing; `orca agent list` says which of them are still open,
+ * and `orca agent send` delivers. That needs no Orca terminal, so it works from the launchd agent, and it wakes the chat like the
+ * developer's own message. The Board never shows whether a coordinator runs (#14): "no coordinator chat registered" is a fact
+ * about one Push.
  */
 export class OrcaPusher implements Pusher {
-  private cache: Detected | null = null;
-  private inflight: Promise<Detected> | null = null;
   private slugs = new Map<string, string | null>();
-  /** run id -> Orca repo id of its workers; fixed for a Run's life, so it is asked once (worker-list is one `orca` call per Run) */
-  private runRepos = new Map<string, string>();
+  /** session ids of the open chats */
+  private chats: Cached<Set<string>>;
+  /** repo -> its main checkout, from Orca's terminals */
+  private paths: Cached<Record<string, string>>;
 
-  constructor(private run: Exec = promisify(execFile) as Exec) {}
+  constructor(
+    private run: Exec = promisify(execFile) as Exec,
+    private opts: { runsDir?: string } = {},
+  ) {
+    this.chats = new Cached(async () => {
+      const { agents } = await orca<{ agents: { orcaSessionId?: string | null; kind?: string }[] }>(this.run, ["agent", "list"]);
+      // only a chat can be messaged: `orca agent send` refuses a terminal agent
+      return new Set(agents.filter((a) => a.kind === "chat" && a.orcaSessionId).map((a) => a.orcaSessionId!.replace(/^orca_session_id:/, "")));
+    });
+    this.paths = new Cached(async () => {
+      const terms = await orca<{ terminals: { worktreePath: string }[] }>(this.run, ["terminal", "list"]);
+      const paths: Record<string, string> = {};
+      for (const t of terms.terminals) {
+        const s = await this.slug(t.worktreePath);
+        // the main checkout, not an Orca worktree, is where a coordinator belongs
+        if (s && (!paths[s] || t.worktreePath.length < paths[s]!.length)) paths[s] = t.worktreePath;
+      }
+      return paths;
+    });
+  }
 
   private async slug(path: string) {
     if (!this.slugs.has(path)) {
@@ -128,132 +188,44 @@ export class OrcaPusher implements Pusher {
     return this.slugs.get(path) ?? null;
   }
 
-  /** Orca repo id -> its main checkout, for each repo with a chat open there (a coordinator runs in the main checkout, its workers in worktrees) */
-  private async chatCheckouts() {
-    const [agents, repos] = await Promise.all([
-      orca<{ agents: { kind: string; worktreeId?: string | null }[] }>(this.run, ["agent", "list"]),
-      orca<{ repos: { id: string; path: string }[] }>(this.run, ["repo", "list"]),
-    ]);
-    const open = new Set(agents.agents.filter((a) => a.kind === "chat" && a.worktreeId).map((a) => a.worktreeId!));
-    const out = new Map<string, string>();
-    for (const r of repos.repos) if (open.has(`${r.id}::${r.path}`)) out.set(r.id, r.path);
-    return out;
-  }
-
-  /** Ask Orca. Throws when it cannot be asked at all; a Run it cannot read keeps its previous answer. */
-  private async detect(): Promise<Detected> {
-    const terms = await orca<{ terminals: { handle: string; connected: boolean; worktreePath: string }[] }>(this.run, ["terminal", "list"]);
-    const paths: Record<string, string> = {};
-    for (const t of terms.terminals) {
-      const s = await this.slug(t.worktreePath);
-      // the main checkout, not an Orca worktree, is where a coordinator belongs
-      if (s && (!paths[s] || t.worktreePath.length < paths[s]!.length)) paths[s] = t.worktreePath;
-    }
-    const live = new Map(terms.terminals.filter((t) => t.connected).map((t) => [t.handle, t]));
-    // --full carries each Run's coordinator_handle (no run-show per Run)
-    const runs = await orca<{ runs: { id: string; coordinator_handle?: string | null }[] }>(this.run, ["orchestration", "run-list", "--limit", String(RUN_LIMIT), "--full"]);
-    const value: Record<string, Coordinator> = {};
-    let unread: string | undefined;
-    /** asked only once a Run without a handle comes up */
-    let chats: { main: Map<string, string>; repos: Set<string>; failed: boolean } | null = null;
-    for (const r of runs.runs) {
-      // run-list is newest first: the first live Run per repo wins
-      const handle = r.coordinator_handle ?? null;
-      if (handle) {
-        // a terminal coordinator; a handle that is no connected terminal (gone, or a coordinator that is itself a worker) is not live
-        const t = live.get(handle);
-        if (!t) continue;
-        const repo = await this.slug(t.worktreePath);
-        if (repo && !value[repo]) value[repo] = { runId: r.id, repo, terminal: t.handle, worktreePath: t.worktreePath };
-        continue;
-      }
-      if (!chats) {
-        let failure: unknown;
-        const main = await this.chatCheckouts().catch((e) => ((failure = e), undefined));
-        if (!main) {
-          // the terminal Runs do not depend on this: they stand, and the chat Runs known before stand (added below, after newer Runs)
-          unread ??= `could not ask Orca for its chats: ${reasonOf(failure)}`;
-          chats = { main: new Map(), repos: new Set(), failed: true };
-          continue;
-        }
-        const repos = new Set<string>();
-        for (const path of main.values()) {
-          const s = await this.slug(path);
-          if (s) repos.add(s);
-        }
-        chats = { main, repos, failed: false };
-      }
-      if (chats.failed) continue;
-      // every repo with an open chat has its Run: older Runs are not asked about
-      if ([...chats.repos].every((s) => value[s])) continue;
-      let repoId = this.runRepos.get(r.id);
-      if (!repoId) {
-        let failure: unknown;
-        const ws = await orca<{ workers: { resource?: { worktreeId?: string | null } | null }[] }>(this.run, ["orchestration", "worker-list", "--run", r.id, "--limit", String(WORKER_ROWS), "--full"]).catch((e) => ((failure = e), undefined));
-        if (ws === undefined) {
-          unread ??= `could not read Orca Run ${r.id}: ${reasonOf(failure)}`;
-          // could not read this Run: what we knew about it stands while its chat is still open
-          const open = new Set(chats.main.values());
-          const known = Object.values(this.cache?.value ?? {}).find((c) => c.runId === r.id && c.terminal === null && open.has(c.worktreePath));
-          if (known && !value[known.repo]) value[known.repo] = { ...known, seenAt: Date.now() }; // its chat was just seen open
-          continue;
-        }
-        // a Run with no workers yet belongs to no repo (asked again on the next lookup)
-        repoId = mostFrequent(ws.workers.map((w) => repoIdOf(w.resource?.worktreeId))) ?? undefined;
-        if (!repoId) continue;
-        this.runRepos.set(r.id, repoId);
-      }
-      const main = chats.main.get(repoId);
-      if (!main) continue;
-      const repo = await this.slug(main);
-      if (repo && !value[repo]) value[repo] = { runId: r.id, repo, terminal: null, worktreePath: main, seenAt: Date.now() };
-    }
-    // a chat that cannot be checked stands only as long as an unreachable Orca's last answer does: then the Push says why
-    if (chats?.failed) for (const c of Object.values(this.cache?.value ?? {})) if (c.terminal === null && Date.now() - (c.seenAt ?? 0) < STALE_MS && !value[c.repo]) value[c.repo] = c;
-    return { at: unread ? Date.now() - FRESH_MS + RETRY_MS : Date.now(), value, paths, problem: unread };
-  }
-
-  /** The current answer. One lookup at a time; `fresh` skips the cache. A last answer that stands in for a failed lookup carries `problem`. Throws only when Orca cannot be asked and there is no recent answer. */
-  private detected(fresh = false): Promise<Detected> {
-    if (!fresh && this.cache && Date.now() - this.cache.at < FRESH_MS) return Promise.resolve(this.cache);
-    this.inflight ??= this.detect()
-      .then(
-        (d) => (this.cache = d),
-        (e) => {
-          if (this.cache && Date.now() - this.cache.at < STALE_MS) return { ...this.cache, problem: `could not reach Orca: ${reasonOf(e)}` };
-          throw e;
-        },
-      )
-      .finally(() => (this.inflight = null));
-    return this.inflight;
-  }
-
   async knownPaths() {
     try {
-      return (await this.detected()).paths;
+      return (await this.paths.get()).value;
     } catch {
       return {};
     }
   }
 
   async push(repo: string, number: number, event: PushEvent, text: string): Promise<PushResult> {
-    let d: Detected;
+    const regs = (await readRegistrations(this.opts.runsDir ?? runsDir())).filter((r) => r.repo.toLowerCase() === repo.toLowerCase());
+    // no registration: nothing to send to, and nothing to ask Orca
+    if (!regs.length) return { delivered: false, runId: null, reason: NO_RUN };
+    let chosen: Registration | null;
+    let listed: Answer<Set<string>>;
     try {
-      d = await this.detected();
-      // none in the cache: ask Orca once more before saying no Run was found
-      if (!d.value[repo]) d = await this.detected(true);
+      const before = this.chats.current;
+      listed = await this.chats.get();
+      chosen = pickRegistration(regs, repo, listed.value);
+      // a cached list that misses the chat: ask once more before saying none (a coordinator opened since the last look)
+      if (!chosen && listed === before) {
+        listed = await this.chats.get(true);
+        chosen = pickRegistration(regs, repo, listed.value);
+      }
     } catch (e) {
       return { delivered: false, runId: null, reason: `could not reach Orca: ${reasonOf(e)}` };
     }
-    const c = d.value[repo];
-    // "no Run found" only from a complete answer: a stale or partial one cannot rule a Run out
-    if (!c) return { delivered: false, runId: null, reason: d.problem ?? NO_RUN };
-    await orca(this.run, ["orchestration", "send", "--to", `run:${c.runId}`, "--type", "status", "--subject", pushSubject(repo, number, event), "--body", pushBody(repo, number, event, text)]);
-    return { delivered: true, runId: c.runId, reason: null };
+    // "none" only from a list Orca just gave: an older one standing in for a failed call cannot rule a chat out
+    if (!chosen) return { delivered: false, runId: null, reason: listed.problem ?? NO_RUN };
+    try {
+      // one message to this chat only: a failed send never goes to another chat (it coordinates other issues), and is not retried (it may have arrived)
+      await orca(this.run, ["agent", "send", `orca_session_id:${chosen.orcaSessionId}`, pushMessage(repo, number, event, text)]);
+    } catch (e) {
+      return { delivered: false, runId: chosen.run, reason: `Orca did not take the message: ${reasonOf(e)}` };
+    }
+    return { delivered: true, runId: chosen.run, reason: null };
   }
 
   async startCoordinator(repo: string, path: string, numbers: number[], command: string) {
-    this.cache = null;
     await orca(this.run, ["agent", "launch", "--agent", "claude", "--worktree", `path:${path}`, "--prompt", coordinatorPrompt(command, numbers)]);
   }
 }
