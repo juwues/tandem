@@ -70,7 +70,7 @@ const TODO_RULE: PhaseRule = { phase: "Todo", when: { state: "open", anyStatus: 
  * A sprint tracker is running work, not an untriaged Card: labelled `sprint`, no lane label and no status (agent-workflow reference/sprint.md,
  * "Start"). Its members carry `sprint` too, but a lane label and a status, so they stay where their status puts them (#57)
  */
-const SPRINT_TRACKER_RULE: PhaseRule = {
+export const SPRINT_TRACKER_RULE: PhaseRule = {
   phase: "Build",
   when: { anyLabel: ["sprint"], noLabel: ["needs-design", "needs-spec", "ready", "inbox"] },
 };

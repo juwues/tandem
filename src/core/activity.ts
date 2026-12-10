@@ -1,6 +1,6 @@
 // Agent activity (brief job 6): which Cards are being worked on, parked or stuck, and when each last moved.
 // The server reads the per-issue coordination log (`decide.sh log`) and ships the last line; the state is derived here.
-import type { WorkflowConfig } from "./config.ts";
+import { SPRINT_TRACKER_RULE, type WorkflowConfig } from "./config.ts";
 import type { ActivityEntry, Card } from "./types.ts";
 
 export type AgentState = "working" | "stuck" | "parked" | "queued" | "hold";
@@ -48,8 +48,17 @@ export function entryOf(text: string, mtime: string | null): ActivityEntry {
   return { at: mtime, last: free };
 }
 
-/** In flight = a Card an agent may be working on: open, in UX Design or Build. */
-export const inFlight = (c: Card) => c.state === "open" && (c.phase === "UX Design" || c.phase === "Build");
+/**
+ * A sprint tracker (#57): the Card the sprint loop keeps for the run, not a Card an agent works. It matches the tracker rule's labels and
+ * has no status (a Card with a status is a member or started work; its Phase comes from the status rules before the tracker rule).
+ */
+const isSprintTracker = (c: Card) => {
+  const { anyLabel = [], noLabel = [] } = SPRINT_TRACKER_RULE.when;
+  return c.status === null && c.labels.some((l) => anyLabel.includes(l)) && !c.labels.some((l) => noLabel.includes(l));
+};
+
+/** In flight = a Card an agent may be working on: open, in UX Design or Build, and no sprint tracker (it would read Stuck while the user tests, #61). */
+export const inFlight = (c: Card) => c.state === "open" && (c.phase === "UX Design" || c.phase === "Build") && !isSprintTracker(c);
 
 export interface Activity {
   state: AgentState;

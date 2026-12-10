@@ -171,6 +171,7 @@ test("Agent activity: status line, g a overlay by state, a row opens the Card wi
   expect(headings.map((h) => h.replace(/\s*\d+$/, "").trim())).toEqual(order);
   await expect(page.getByTestId("agents-stuck")).toContainText("worker session ended without worker_done");
   await expect(page.getByTestId("agents-hold")).toContainText("Bulk edit tags");
+  await expect(agents).not.toContainText("Sprint 2026-11-04"); // the demo sprint tracker (quiet for 20 h) is no agent's work (#61)
   await expect(agents.locator(".group-head .act-dot")).toHaveCount(headings.length); // the dot is the group's
   await expect(agents.locator(".arow .act-dot")).toHaveCount(0); // not every row's
   await page.keyboard.press("Escape");

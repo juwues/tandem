@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { STATE_DEFAULT_TEXT, STATE_LABEL, agentCounts, agentGroups, classifyActivity, entryOf, parseLog } from "./activity.ts";
+import { STATE_DEFAULT_TEXT, STATE_LABEL, agentCounts, agentGroups, classifyActivity, entryOf, inFlight, parseLog } from "./activity.ts";
 import { buildCard } from "./card.ts";
 import { DEFAULT_WORKFLOW as cfg } from "./config.ts";
 import { demoIssues } from "./fixtures.ts";
@@ -63,6 +63,24 @@ describe("classifyActivity", () => {
   it("a merge hold is not On hold: the Card keeps its activity state (#41)", () => {
     expect(classifyActivity(idle(base, { updatedAt: hoursAgo(1), mergeHeld: true }), undefined, now, cfg)?.state).toBe("working");
     expect(classifyActivity(idle(base, { updatedAt: hoursAgo(30), mergeHeld: true }), undefined, now, cfg)?.state).toBe("stuck");
+  });
+  it("a sprint tracker is no agent's work: never in flight, never stuck, however long it is quiet (#61)", () => {
+    const tracker = card(134); // label `sprint`, no lane label, no status: Build by SPRINT_TRACKER_RULE
+    expect(tracker).toMatchObject({ phase: "Build", status: null, labels: ["sprint"] });
+    const quiet = { ...tracker, updatedAt: hoursAgo(30) };
+    expect(inFlight(quiet)).toBe(false);
+    expect(classifyActivity(quiet, undefined, now, cfg)).toBeNull();
+    expect(classifyActivity(quiet, { at: hoursAgo(30), last: "sprint started" }, now, cfg)).toBeNull();
+    expect(agentGroups([quiet, idle(base, { updatedAt: hoursAgo(30) })], {}, now, cfg).map((g) => [g.state, g.rows.map((r) => r.card.number)])).toEqual([["stuck", [107]]]);
+    expect(agentCounts(agentGroups([quiet], {}, now, cfg))).toEqual({ working: 0, stuck: 0 });
+  });
+  it("a sprint member keeps its activity: the tracker rule needs `sprint` without a lane label or a status (#61)", () => {
+    const old = hoursAgo(30);
+    const member = (over: Partial<Card>) => ({ ...base, labels: ["sprint", "ready"], updatedAt: old, ...over });
+    expect(classifyActivity(member({}), undefined, now, cfg)?.state).toBe("stuck"); // status In progress, lane label ready
+    expect(classifyActivity(member({ labels: ["sprint"], status: "In progress" }), undefined, now, cfg)?.state).toBe("stuck");
+    expect(classifyActivity(member({ labels: ["sprint"], status: null }), undefined, now, cfg)).toBeNull(); // the tracker itself
+    expect(classifyActivity(member({ labels: ["ready"], status: "In progress" }), undefined, now, cfg)?.state).toBe("stuck");
   });
   it("honours a configured threshold", () => {
     expect(classifyActivity({ ...base, updatedAt: hoursAgo(2) }, undefined, now, { stuckAfterHours: 1 })?.state).toBe("stuck");
