@@ -68,7 +68,7 @@ describe("giveFeedback: the footer after the Push", () => {
   });
 
   it("no Run found for the repo: says the Push was not sent and offers to start a coordinator", async () => {
-    expect(await push({ delivered: false, runId: null, reason: NO_RUN })).toMatchObject({ text: "Feedback given, not pushed: no Orca Run found for r", canStart: true });
+    expect(await push({ delivered: false, runId: null, reason: NO_RUN })).toMatchObject({ text: "Feedback given, not pushed: no coordinator chat registered for r", canStart: true });
   });
 
   it("a Push that failed says why and does not claim nobody is running", async () => {

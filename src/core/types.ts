@@ -213,10 +213,11 @@ export interface BoardSnapshot {
 }
 
 /**
- * `PushResult.reason` when Orca answered and Tandem found no Run to send to for the repo (any other reason: the Push itself failed).
- * A fact about this one Push, never a claim that no coordinator runs: Tandem does not know that (#14).
+ * `PushResult.reason` when no coordinator chat is registered for the repo, or every registered chat is gone from Orca (contract v2,
+ * #66; any other reason: the Push itself failed). A fact about this one Push, never a claim that no coordinator runs: one in a
+ * terminal registers nothing (#14). The only reason that offers "Start coordinator".
  */
-export const NO_RUN = "no Orca Run found";
+export const NO_RUN = "no coordinator chat registered";
 
 /** What the server streams to the web app. */
 export interface BoardView extends BoardSnapshot {

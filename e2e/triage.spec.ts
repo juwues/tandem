@@ -188,10 +188,10 @@ test("Hand to agent: without a Run to send to nothing is staged; Start coordinat
   await toBoard(page);
   await page.getByTestId("column-Backlog").locator(".card", { hasText: "Hand demo: no coordinator" }).click();
   await handButton(page).click();
-  await expect(toast(page, "Not handed: no Orca Run found for agent-workflow")).toBeVisible();
+  await expect(toast(page, "Not handed: no coordinator chat registered for agent-workflow")).toBeVisible();
   await expect(staged(page)).toHaveCount(0);
   await expect(handButton(page)).toBeEnabled();
-  const start = toast(page, "no Orca Run found").getByRole("button", { name: "Start coordinator" });
+  const start = toast(page, "no coordinator chat registered").getByRole("button", { name: "Start coordinator" });
   // no checkout known yet: the start fails, nothing is staged, the toast keeps the retry
   await start.click();
   await expect(toast(page, "Could not start coordinator for acme/agent-workflow: No local checkout known")).toBeVisible();

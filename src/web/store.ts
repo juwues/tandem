@@ -614,7 +614,7 @@ export async function giveFeedback(card: Card, action: string, body: Record<stri
   useStore.getState().clearFailure(card.key);
   const push = res.value.push;
   if (push && !push.delivered) {
-    // the Feedback is on GitHub either way. Only "no Run found" offers a start; a Push that failed says why (starting a coordinator would not fix it)
+    // the Feedback is on GitHub either way. Only "no coordinator chat registered" offers a start; a Push that failed says why (starting a coordinator would not fix it)
     const none = push.reason === NO_RUN;
     setNotice({ key: card.key, text: `Feedback given, not pushed: ${none ? `${NO_RUN} for ${card.repo.split("/")[1]}` : push.reason}`, canStart: none });
   } else if (useStore.getState().focus) {
