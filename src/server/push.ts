@@ -153,7 +153,7 @@ export class OrcaPusher implements Pusher {
     const value: Record<string, Coordinator> = {};
     let unread: string | undefined;
     /** asked only once a Run without a handle comes up */
-    let chats: { main: Map<string, string>; repos: Set<string> } | null = null;
+    let chats: { main: Map<string, string>; repos: Set<string>; failed: boolean } | null = null;
     for (const r of runs.runs) {
       // run-list is newest first: the first live Run per repo wins
       const handle = r.coordinator_handle ?? null;
@@ -166,14 +166,22 @@ export class OrcaPusher implements Pusher {
         continue;
       }
       if (!chats) {
-        const main = await this.chatCheckouts();
+        let failure: unknown;
+        const main = await this.chatCheckouts().catch((e) => ((failure = e), undefined));
+        if (!main) {
+          // the terminal Runs do not depend on this: they stand, and the chat Runs known before stand (added below, after newer Runs)
+          unread ??= `could not ask Orca for its chats: ${reasonOf(failure)}`;
+          chats = { main: new Map(), repos: new Set(), failed: true };
+          continue;
+        }
         const repos = new Set<string>();
         for (const path of main.values()) {
           const s = await this.slug(path);
           if (s) repos.add(s);
         }
-        chats = { main, repos };
+        chats = { main, repos, failed: false };
       }
+      if (chats.failed) continue;
       // every repo with an open chat has its Run: older Runs are not asked about
       if ([...chats.repos].every((s) => value[s])) continue;
       let repoId = this.runRepos.get(r.id);
@@ -198,6 +206,7 @@ export class OrcaPusher implements Pusher {
       const repo = await this.slug(main);
       if (repo && !value[repo]) value[repo] = { runId: r.id, repo, terminal: null, worktreePath: main };
     }
+    if (chats?.failed) for (const c of Object.values(this.cache?.value ?? {})) if (c.terminal === null && !value[c.repo]) value[c.repo] = c;
     return { at: unread ? Date.now() - FRESH_MS + RETRY_MS : Date.now(), value, paths, problem: unread };
   }
 

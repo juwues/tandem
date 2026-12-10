@@ -296,12 +296,30 @@ describe("a coordinator in an Orca chat (#64): its Run has no coordinator_handle
     expect(await send(new OrcaPusher(o.run))).toMatchObject({ delivered: true, runId: "run_chat" });
   });
 
-  it("an Orca that cannot list its agents is an Orca that cannot be asked, not none", async () => {
-    const o = chatStub();
-    o.failing.add("agent list");
-    const res = await send(new OrcaPusher(o.run));
-    expect(res.reason).toMatch(/^could not reach Orca: /);
-  });
+  for (const call of ["agent list", "repo list"])
+    it(`a failed ${call} loses no terminal Run and keeps the chat Run it knew; a repo it cannot rule out says why, not none`, async () => {
+      const o = chatStub();
+      o.terminals = [{ handle: "term_t", connected: true, worktreePath: "/w/tandem" }];
+      o.runs = [{ id: "run_term", handle: "term_t" }, ...o.runs];
+      const p = new OrcaPusher(o.run);
+      expect(await send(p)).toMatchObject({ delivered: true, runId: "run_chat" });
+      o.failing.add(call);
+      vi.advanceTimersByTime(20_000);
+      // the terminal coordinator does not depend on the chat lookup
+      expect(await p.push("acme/tandem", 3, "feedback", "D1 answered")).toMatchObject({ delivered: true, runId: "run_term" });
+      // the chat Run found before stands
+      expect(await send(p)).toMatchObject({ delivered: true, runId: "run_chat" });
+      // a fresh Pusher knows no chat Run: it says why instead of "no Run found", and still finds the terminal one
+      const q = new OrcaPusher(o.run);
+      const res = await send(q);
+      expect(res).toMatchObject({ delivered: false, runId: null });
+      expect(res.reason).toBe(`could not ask Orca for its chats: orca ${call} timed out`);
+      expect(await q.push("acme/tandem", 3, "feedback", "D1 answered")).toMatchObject({ delivered: true, runId: "run_term" });
+      // and it asks again soon
+      o.failing.clear();
+      vi.advanceTimersByTime(2_500);
+      expect(await send(q)).toMatchObject({ delivered: true, runId: "run_chat" });
+    });
 });
 
 describe("Start coordinator: the launched prompt comes from the workflow config (#33)", () => {
