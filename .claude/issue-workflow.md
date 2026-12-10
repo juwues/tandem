@@ -1,6 +1,6 @@
 # issue-workflow profile: tandem
 
-<!-- profile-template: 1 -->
+<!-- profile-template: 2 -->
 
 <!-- Read by the agent-workflow skills (https://github.com/juwues/agent-workflow). Project facts only; commands and
      invariants live in CLAUDE.md. -->
@@ -9,7 +9,7 @@
 
 - lanes: `needs-design` → `needs-spec` → `ready`; the phase is GitHub's issue status, no `phase:*` labels (`WF_PHASE_LABELS=off`, #43; agent-workflow `docs/contract.md`, "Phases and statuses")
 - hold: `on-hold` (Tandem's Hold Card) always stops every stage start and the merge; `on-hold-after-spec` = stop after Specify; `do-not-merge`
-- context labels triage may add: `enhancement`, `bug`, `polish`, `a11y`, `ux-impact`
+- context labels triage may add: `enhancement`, `bug`, `polish`, `accessibility`, `ux-impact`
 - `inbox` and `wayfinder:*` issues are never in a lane
 
 ## Sources
@@ -17,7 +17,7 @@
 - product: `docs/brief.md` (user jobs 1-13, Board model, Push, hard requirements), `GLOSSARY.md` (use its terms in code, UI copy and issues)
 - architecture: `docs/adr/` (0001 local web app, 0002 GitHub sync, 0003 Push via Orca, 0004 config and local state, 0006 native issue status)
 - design system: `DESIGN.md` (direction, tokens, named rules; written by `/impeccable document`), implemented as tokens in `src/web/styles.css` (`:root` with `light-dark()`; dark follows `prefers-color-scheme` unless `[data-theme]`). Update DESIGN.md when a token or named rule changes
-- the contract Tandem reads and writes: agent-workflow `docs/contract.md` (board client contract v1; written by `bin/decide.sh`); Tandem's side is `src/core/contract.ts` (`CONTRACT_VERSION`), pinned by the golden fixtures in `src/core/contract-fixtures/`
+- the contract Tandem reads and writes: agent-workflow `docs/contract.md` (board client contract v2; written by `bin/decide.sh`); Tandem's side is `src/core/contract.ts` (`CONTRACT_VERSION`), pinned by the golden fixtures in `src/core/contract-fixtures/`
 
 ## Jobs
 
@@ -76,13 +76,14 @@ none
 ## Branches
 
 - name: `<type>/<n>-<kebab-slug>`, type `fix|feat|test|docs|chore`
-- worktree notes: run `npm ci` in a new worktree (no symlinked node_modules). In an EnterWorktree session the shell refuses compound commands (heredocs, inline scripts, pipes or loops around `git`/`gh`): one plain command per call, scripts and long bodies as files in the scratchpad. Git in another repo (e.g. an agent-workflow skill edit) is refused too: name it a user step in the report. No formatter is configured (long lines are kept by hand): never run `prettier`, it reflows whole files
+- worktree notes: `npm ci` in a new worktree, no symlinked node_modules (`wf_install`: prep and `wt.sh init` run it once per worktree). In an EnterWorktree session the shell refuses compound commands (heredocs, inline scripts, pipes or loops around `git`/`gh`): one plain command per call, scripts and long bodies as files in the scratchpad. Git in another repo (e.g. an agent-workflow skill edit) is refused too: name it a user step in the report. No formatter is configured (long lines are kept by hand): never run `prettier`, it reflows whole files
 
 ## Verification
 
 - gate command: `npm run verify` (typecheck, vitest, build, Playwright E2E on the built app with demo data)
 - E2E port: `E2E_PORT=<port> npm run e2e`; output outside the worktree: `E2E_OUT=<scratchpad>/e2e`
 - a red gate's evidence: `wf_verify` writes the E2E output to `<git common dir>/agent-ledgers/e2e-out/<branch, / as ~>` (`error-context.md` per failed test; the last red run moves to `<dir>~prev` when the next starts); read it before rerunning a load-only flake (#50)
+- fast checks: `npm run check:selectors`, `npm run check:e2e-reset`, `npm run typecheck` (seconds; the first steps of `verify`)
 - repeat-run command: `E2E_PORT=<port> npx playwright test <spec> -g "<test>" --repeat-each=<n> --retries=0 --workers=1` (10 runs for a new timing test, 30 for a flake proof; when `-g` stays green, repeat the whole spec file: a race with the test before it shows only there)
 - unit tests next to the code (`*.test.ts`); E2E in `e2e/`
 - E2E shares one fixture server, reset before every test (`e2e/fixtures.ts` auto-fixture → `POST /api/fixture/reset`, fixture mode only): specs import `test`/`expect` from `./fixtures.ts` (`npm run check:e2e-reset`), start from boot-state demo data and may change any Card; new demo Cards go in `src/core/fixtures.ts` (numbers are unit-tested unique); `--repeat-each` is safe on any test with `--workers=1` only (several workers reset the one server under each other: every test that writes fails at random)
@@ -108,7 +109,7 @@ User decision 2026-12-02: `WF_SPRINT=on`; Tandem Next runs on real GitHub. Loop:
 - integration branch: `next`, never deployed; created from `main` at each sprint start
 - light checks: `npm run check:selectors`, `npm run check:e2e-reset`, `npm run typecheck`, `npm run test`, `npm run build`, one smoke E2E (`E2E_PORT=<port> npm run e2e -- e2e/launch.spec.ts e2e/board.spec.ts`) plus the specs the change touches; tandem has no hooks or CI, so the sprint worker runs them and lists them in the PR
 - deferred: the full `npm run verify` (whole E2E suite), screenshots desktop + mobile, the design gate ("Design quality"), the review
-- test build: **Tandem Next**, a second instance from `origin/next` in a worktree of its own, own `TANDEM_HOME`, port 4318, on real GitHub (writes as the user); the command does not exist yet: #52 (until it is merged, no tandem run sprints)
+- test build: **Tandem Next**, `npm run next` (CLAUDE.md "Commands"): builds `origin/next` in a cache of its own and runs it as the launchd agent `dev.tandem.next` on 4318 with its own `TANDEM_HOME`, on real GitHub (writes as the user)
 - hardening checklist, beyond full Verification:
   - a change to what Tandem writes to GitHub (`src/core/contract.ts`, `card.ts`): the exact-text unit test and `parseMarker` returning null for it ("Verification"); the contract fixtures match the agent-workflow revision in `PIN.json`
   - a change to `~/.tandem/state.json`: the real instance still reads an old file (backward-compatible read, unit test); Tandem Next's `TANDEM_HOME` is disposable
@@ -116,7 +117,7 @@ User decision 2026-12-02: `WF_SPRINT=on`; Tandem Next runs on real GitHub. Loop:
 
 ## Orchestration
 
-- runner: Orca; max workers: 3
+- runner: Orca; max workers from the global settings
 - executable facts: `.claude/issue-workflow.sh`
 - merge gate: `npm run verify` in `merge-pr.sh prep`; no CI
 - parallel leads: the note names the shared web files (`CardPane.tsx`, `triage.ts`, `store.ts`), not only core files; or the smaller PR goes first
