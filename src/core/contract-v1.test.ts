@@ -5,7 +5,7 @@
 import { describe, expect, it } from "vitest";
 import { parseLog } from "./activity.ts";
 import { questionsAnswer } from "./answer.ts";
-import { CONTRACT_VERSION, answerComment, digestThread, parseMarker, prVerdictComment, roundReactionComment, type PrVerdict } from "./contract.ts";
+import { CONTRACT_VERSION, answerComment, digestThread, parseMarker, parseRegistration, pickRegistration, prVerdictComment, roundReactionComment, type PrVerdict } from "./contract.ts";
 import { askQuestions, choicesOf, overviewOf, type Notes, type Picks } from "./questions.ts";
 import type { Question } from "./types.ts";
 
@@ -21,6 +21,8 @@ interface Manifest {
   contract: number;
   fixtures: { name: string; body: string; expect: string }[];
   answers: string;
+  /** contract v2: a coordinator's registration ("Push and launch") */
+  registration: string;
 }
 interface Pin {
   repo: string;
@@ -99,10 +101,19 @@ describe("the pinned contract", () => {
 
   it("holds exactly the files of the manifest, each byte for byte as pinned", async () => {
     const present = Object.keys(FILES).map((p) => p.replace("./contract-fixtures/", "")).filter((n) => n !== "PIN.json").sort();
-    const listed = ["manifest.json", manifest.answers, ...manifest.fixtures.flatMap((f) => [f.body, f.expect])].sort();
+    const listed = ["manifest.json", manifest.answers, manifest.registration, ...manifest.fixtures.flatMap((f) => [f.body, f.expect])].sort();
     expect(present).toEqual(listed);
     expect(Object.keys(pin.files).sort()).toEqual(listed);
     for (const name of listed) expect([name, await sha256(file(name))]).toEqual([name, pin.files[name]]);
+  });
+
+  it("reads the registration a coordinator writes (Push and launch, v2) and chooses it for its repo while its chat is listed", () => {
+    const text = file(manifest.registration);
+    const want = json<{ run: string; repo: string; orca_session_id: string; written: string }>(manifest.registration);
+    const r = parseRegistration(text);
+    expect(r).toEqual({ run: want.run, repo: want.repo, orcaSessionId: want.orca_session_id, written: Date.parse(want.written) });
+    expect(pickRegistration([r!], want.repo, new Set([want.orca_session_id]))).toEqual(r);
+    expect(pickRegistration([r!], want.repo, new Set())).toBeNull();
   });
 
   it("has a reader for every fixture and no reader without one", () => {

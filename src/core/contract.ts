@@ -17,7 +17,7 @@ import { roundQuestions } from "./questions.ts";
  * The version of agent-workflow's docs/contract.md ("Board client contract v<n>") that Tandem implements: the one place it is
  * recorded. `contract-v1.test.ts` holds it against the golden fixtures vendored in ./contract-fixtures (their revision: PIN.json).
  */
-export const CONTRACT_VERSION = 1;
+export const CONTRACT_VERSION = 2;
 
 const MARKER = /<!--\s*decision-([a-z]+)(?:\s+([^>]*?))?\s*-->/;
 
@@ -383,4 +383,48 @@ export function prVerdictComment(requestId: string | null, verdict: PrVerdict, t
   const head = { approve: "Approve: merge", hold: "Hold", "send-back": "Send back" }[verdict];
   const prefix = requestId ? decisionPrefix(requestId) : "";
   return `${prefix}${head}${text.trim() ? `. ${text.trim()}` : ""}`;
+}
+
+/**
+ * A coordinator's registration (contract v2, "Push and launch"): the Orca chat a Push for its repo goes to. agent-workflow's
+ * `register.sh` writes `${WF_RUNS_DIR:-~/.claude/aw-runs}/<run_id>.json`; a client only reads it.
+ */
+export interface Registration {
+  run: string;
+  repo: string;
+  /** without the `orca_session_id:` prefix, as `orca agent list` prints it */
+  orcaSessionId: string;
+  /** ms */
+  written: number;
+}
+
+/** The id without the `orca_session_id:` prefix `orca agent send` also accepts. */
+export const bareSessionId = (id: string) => id.replace(/^orca_session_id:/, "");
+
+/** A registration file's content; null for one that does not parse or lacks a field (the contract: a client ignores it). */
+export function parseRegistration(text: string): Registration | null {
+  let v: unknown;
+  try {
+    v = JSON.parse(text);
+  } catch {
+    return null;
+  }
+  if (!v || typeof v !== "object" || Array.isArray(v)) return null;
+  const { run, repo, orca_session_id: sid, written } = v as Record<string, unknown>;
+  if (typeof run !== "string" || !run || typeof repo !== "string" || !/^[^/\s]+\/[^/\s]+$/.test(repo)) return null;
+  // register.sh writes only letters, digits and dashes: anything else is not a session id
+  if (typeof sid !== "string" || !/^(?:orca_session_id:)?[A-Za-z0-9-]+$/.test(sid)) return null;
+  const at = typeof written === "string" ? Date.parse(written) : NaN;
+  if (Number.isNaN(at)) return null;
+  return { run, repo, orcaSessionId: bareSessionId(sid), written: at };
+}
+
+/** The chat a Push for `repo` goes to: of the repo's registrations, those whose chat `listed` holds, the newest `written`. */
+export function pickRegistration(regs: Registration[], repo: string, listed: ReadonlySet<string>): Registration | null {
+  let best: Registration | null = null;
+  for (const r of regs) {
+    if (r.repo.toLowerCase() !== repo.toLowerCase() || !listed.has(r.orcaSessionId)) continue;
+    if (!best || r.written > best.written) best = r;
+  }
+  return best;
 }
