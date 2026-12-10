@@ -55,7 +55,7 @@ Tandem has **no agent operations layer of its own**: it does not run, host or su
 
 - The Push goes to the running `/aw-coordinate` coordinator, which already knows how to resume parked issues.
 - Tandem never types into worker terminals and never changes the developer's own Orca or Claude Code setup.
-- Tandem does not show whether a coordinator is running (#14): it cannot know reliably. A Card with answered Feedback shows "Feedback given, awaiting pickup". A Push that finds no Orca Run to send to says so and offers to start a coordinator.
+- Tandem does not show whether a coordinator is running (#14): it cannot know reliably. A Card with answered Feedback shows "Feedback given, awaiting pickup". A Push that finds no coordinator chat registered for the repo says so and offers to start a coordinator.
 - Push is on by default and can be switched off for a single piece of Feedback.
 
 ## Hard requirements

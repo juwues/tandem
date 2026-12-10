@@ -24,7 +24,7 @@ Issue and PR numbers `#n` up to 70 in code, docs and commit history refer to the
 - GitHub is the source of truth. Local state is only `~/.tandem/state.json` (repos, Seen, paths, `optedInAt`) and the rebuildable `cache.json`. `TANDEM_HOME` relocates it (tests, smoke runs)
 - Tandem writes as the user: comments are **unmarked**. Never write a `<!-- decision-… -->` marker; agents would read it as their own. New comment shapes need a unit test (exact text, `parseMarker` returns null)
 - Phase mapping stays configuration (`DEFAULT_WORKFLOW`), never `if (label === …)` in UI code
-- Push only through `orca orchestration send` or `orca agent launch` (ADR 0003); never type into terminals
+- Push only through `orca agent send` to the registered coordinator chat or `orca agent launch` (ADR 0003); never type into terminals
 - Web code imports from `src/core` only, never from `src/server` (Node types). `src/demo` is the one place that bundles both: its `node.ts` stands in for every `node:*` import, so server code the demo pulls in may only use what that file exports
 - zustand selectors never return a fresh `[]`/`{}` literal (`?? []` re-renders forever while the board is null; it broke three times, #7; `npm run check:selectors` in verify): use a module constant (`NO_REPOS`, `NO_ACTIVITY` in `src/web/store.ts`)
 - Demo data images: hex colours only in SVG data URIs (a `)` ends a Markdown image link)
