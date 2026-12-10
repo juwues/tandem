@@ -48,6 +48,30 @@ wf_after_merge() {
   if git diff --name-only "$before" HEAD | grep -qx package-lock.json; then npm ci --silent; fi
 }
 
+# Hosted previews of design prototypes (proto-serve.sh hosted / unhost; cwd: the main checkout). $1 = the pushed branch proto/<n>-<slug>.
+# User decision 2026-12-10: every Design round publishes its worktree's static demo (demo data only, runs in the page) to the public
+# gh-pages as proto-<n> with the main checkout's scripts/deploy-preview.sh; the sweep removes it once the issue is closed.
+wf_proto_preview_url() {
+  local n wt sha root=$PWD
+  n=$(sed -nE 's|^proto/([0-9]+)-.*|\1|p' <<<"$1"); [ -n "$n" ] || return 1
+  wt=$(git worktree list --porcelain | awk -v b="branch refs/heads/$1" '/^worktree /{w=substr($0,10)} $0==b{print w; exit}')
+  [ -n "$wt" ] || { echo "hosted preview: no worktree on $1" >&2; return 1; }
+  (cd "$wt" && { [ -d node_modules ] || npm ci --silent; } && "$root/scripts/deploy-preview.sh" "proto-$n") >&2 || return 1
+  sha=$(git ls-remote origin refs/heads/gh-pages | cut -f1)
+  for _ in $(seq 60); do   # GitHub Pages builds the push in about a minute
+    case "$(gh api repos/juwues/tandem/pages/builds/latest --jq '.commit + " " + .status' 2>/dev/null)" in
+      "$sha built") echo "https://juwues.github.io/tandem/proto-$n/"; return 0 ;;
+      "$sha errored") echo "hosted preview: the GitHub Pages build of $sha failed" >&2; return 1 ;;
+    esac
+    sleep 5
+  done
+  echo "hosted preview: GitHub Pages did not build $sha within 5 min" >&2; return 1
+}
+wf_proto_preview_delete() {
+  local n; n=$(sed -nE 's|^proto/([0-9]+)-.*|\1|p' <<<"$1"); [ -n "$n" ] || return 0
+  scripts/deploy-preview.sh --remove "proto-$n"
+}
+
 # $1 = the PR body file
 wf_pr_body_check() {
   grep -Eq '^(Closes|Fixes) #[0-9]+' "$1" || { echo "missing 'Closes #<n>' line"; return 1; }
