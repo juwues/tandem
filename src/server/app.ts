@@ -223,10 +223,42 @@ export function createApp({ board, source, store, pusher, pages, version, instan
       if (!(await source.setStatus(c.var.repo, c.var.n, status))) return c.json({ error: `${c.var.repo} has no issue status: use Hand to agent` }, 409);
       board.patch(c.var.repo, c.var.n, (i) => (i.status = status));
     }
+    // the label writes of one move are separate calls: when a later one fails, the earlier ones are taken back (#63), so GitHub keeps the
+    // labels the Card had; only what the cache knows the Card had counts (a label it already carried is not taken away, one it never had is not put back)
+    const had = new Set(board.rawIssue(c.var.repo, c.var.n)?.labels ?? []);
+    const added: string[] = [];
+    const removed: string[] = [];
+    const why = (x: unknown) => (x instanceof Error ? x.message : String(x));
     try {
-      if (add.length) await source.addLabels(c.var.repo, c.var.n, add);
-      for (const l of remove) await source.removeLabel(c.var.repo, c.var.n, l);
+      if (add.length) {
+        await source.addLabels(c.var.repo, c.var.n, add); // one call: it writes all or none
+        added.push(...add.filter((l) => !had.has(l)));
+      }
+      for (const l of remove) {
+        await source.removeLabel(c.var.repo, c.var.n, l);
+        if (had.has(l)) removed.push(l);
+      }
     } catch (e) {
+      const left: string[] = []; // what GitHub still holds of the failed move, for the answer
+      const held = new Set(had);
+      for (const l of added) {
+        try {
+          await source.removeLabel(c.var.repo, c.var.n, l);
+        } catch (r) {
+          held.add(l);
+          left.push(`${c.var.repo}#${c.var.n} keeps the labels ${l}: ${why(r)}`);
+        }
+      }
+      if (removed.length) {
+        try {
+          await source.addLabels(c.var.repo, c.var.n, removed);
+        } catch (r) {
+          for (const l of removed) held.delete(l);
+          left.push(`${c.var.repo}#${c.var.n} lost the labels ${removed.join(", ")}: ${why(r)}`);
+        }
+      }
+      // the Board shows what GitHub holds when an undo failed (else it still shows the labels from before the move)
+      if (left.length) board.patch(c.var.repo, c.var.n, (i) => (i.labels = [...held]));
       // a stage whose labels did not get written is no stage: the status goes back too, so GitHub matches the move the page rolls back
       // (the unstaged status when there was none: a status cannot be cleared; as `handOver` does)
       if (stage && before !== status) {
@@ -235,11 +267,10 @@ export function createApp({ board, source, store, pusher, pages, version, instan
           await source.setStatus(c.var.repo, c.var.n, back);
           board.patch(c.var.repo, c.var.n, (i) => (i.status = back));
         } catch (r) {
-          const why = (x: unknown) => (x instanceof Error ? x.message : String(x));
-          throw new Error(`${why(e)}; ${c.var.repo}#${c.var.n} keeps the status ${status}: ${why(r)}`);
+          left.push(`${c.var.repo}#${c.var.n} keeps the status ${status}: ${why(r)}`);
         }
       }
-      throw e;
+      throw left.length ? new Error([why(e), ...left].join("; ")) : e;
     }
     board.patch(c.var.repo, c.var.n, (i) => (i.labels = [...new Set([...i.labels.filter((l) => !remove.includes(l)), ...add])]));
     // a move out of Todo: its status goes back with the labels (after them, so a failure here leaves the labels shown as written)

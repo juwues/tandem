@@ -379,6 +379,88 @@ describe("Hand to agent writes the native issue status (#18)", () => {
     expect(await card(101)).toMatchObject({ phase: "Todo", status: "Todo" });
   });
 
+  describe("a move whose label write fails halfway leaves the labels as they were (#63)", () => {
+    const labelsOf = async (n: number) => (await source.fetchIssues("acme/app", null)).find((i) => i.number === n)!.labels.slice().sort();
+    // #101 is in the Inbox: label `inbox` (see the fixtures); the move adds `needs-spec` and removes `inbox`, then a later write fails
+    it("takes back the added labels when a removal fails", async () => {
+      const start = await labelsOf(101);
+      expect(start).toContain("inbox");
+      const real = source.removeLabel.bind(source);
+      vi.spyOn(source, "removeLabel").mockImplementation(async (r, n, l) => {
+        if (l === "inbox") throw new Error("GitHub 502");
+        return real(r, n, l);
+      });
+      const res = await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"] });
+      expect(res.status).toBe(500);
+      expect((await res.json()).error).toBe("GitHub 502");
+      expect(await labelsOf(101)).toEqual(start);
+      expect(((await card(101)).labels).slice().sort()).toEqual(start);
+    });
+    it("puts back a removed label when a later removal fails, and touches only what it changed", async () => {
+      await source.addLabels("acme/app", 101, ["a", "b"]);
+      await board.refreshAll(false);
+      const start = await labelsOf(101);
+      const real = source.removeLabel.bind(source);
+      vi.spyOn(source, "removeLabel").mockImplementation(async (r, n, l) => {
+        if (l === "b") throw new Error("GitHub 502");
+        return real(r, n, l);
+      });
+      // `a` is on the Card already (added again: nothing to take back), `ghost` is not (removed: nothing to put back), `inbox` is removed, then `b` fails
+      const add = vi.spyOn(source, "addLabels");
+      const res = await post("/api/cards/acme/app/101/labels", { add: ["a", "new"], remove: ["inbox", "ghost", "b"] });
+      expect(res.status).toBe(500);
+      expect(await labelsOf(101)).toEqual(start);
+      expect(add.mock.calls.map((c) => c[2])).toEqual([["a", "new"], ["inbox"]]); // the write, then `inbox` back: never `ghost`
+    });
+    it("names what GitHub keeps when the undo fails too, and the Board shows it", async () => {
+      const start = await labelsOf(101);
+      const real = source.removeLabel.bind(source);
+      vi.spyOn(source, "removeLabel").mockImplementation(async (r, n, l) => {
+        if (l === "inbox" || l === "needs-spec") throw new Error(`GitHub 503 ${l}`);
+        return real(r, n, l);
+      });
+      const res = await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"] });
+      expect(res.status).toBe(500);
+      expect((await res.json()).error).toBe("GitHub 503 inbox; acme/app#101 keeps the labels needs-spec: GitHub 503 needs-spec");
+      expect(await labelsOf(101)).toEqual([...start, "needs-spec"].sort());
+      expect((await card(101)).labels.slice().sort()).toEqual([...start, "needs-spec"].sort());
+    });
+    it("names a removed label it could not put back", async () => {
+      await source.addLabels("acme/app", 101, ["b"]);
+      await board.refreshAll(false);
+      const real = source.removeLabel.bind(source);
+      vi.spyOn(source, "removeLabel").mockImplementation(async (r, n, l) => {
+        if (l === "b") throw new Error("GitHub 502");
+        return real(r, n, l);
+      });
+      vi.spyOn(source, "addLabels").mockRejectedValue(new Error("GitHub 503"));
+      const res = await post("/api/cards/acme/app/101/labels", { add: [], remove: ["inbox", "b"] });
+      expect(res.status).toBe(500);
+      expect((await res.json()).error).toBe("GitHub 502; acme/app#101 lost the labels inbox: GitHub 503");
+      expect((await card(101)).labels).not.toContain("inbox");
+    });
+    it("a failing add writes nothing to take back; the status still goes back with a staged move", async () => {
+      const start = await labelsOf(101);
+      const remove = vi.spyOn(source, "removeLabel");
+      vi.spyOn(source, "addLabels").mockRejectedValueOnce(new Error("GitHub 502"));
+      expect((await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" })).status).toBe(500);
+      expect(remove).not.toHaveBeenCalled();
+      expect(await labelsOf(101)).toEqual(start);
+      expect((await card(101)).status).toBe("Backlog");
+    });
+    it("a staged move whose removal fails takes back the labels and the status", async () => {
+      const start = await labelsOf(101);
+      const real = source.removeLabel.bind(source);
+      vi.spyOn(source, "removeLabel").mockImplementation(async (r, n, l) => {
+        if (l === "inbox") throw new Error("GitHub 502");
+        return real(r, n, l);
+      });
+      expect((await post("/api/cards/acme/app/101/labels", { add: ["needs-spec"], remove: ["inbox"], status: "Todo" })).status).toBe(500);
+      expect(await labelsOf(101)).toEqual(start);
+      expect(await card(101)).toMatchObject({ phase: "Backlog", status: "Backlog", inbox: true });
+    });
+  });
+
   it("a status changed on GitHub reaches the Board with the next poll", async () => {
     expect((await card(103)).phase).toBe("Backlog");
     await source.setStatus("acme/app", 103, "In progress"); // an agent, or the developer on github.com
