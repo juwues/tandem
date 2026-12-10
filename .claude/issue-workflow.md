@@ -70,7 +70,7 @@ none
 
 - `src/core/contract.ts` and `src/core/card.ts`: what Tandem reads from and writes to GitHub as the user (a wrong marker or comment shape breaks the agents)
 - `src/server/github.ts`, `src/server/board.ts`: sync, rate limits, cache
-- `src/server/push.ts`: Orca CLI calls
+- `src/server/push.ts`: Orca CLI calls. Unit tests with a fake runner do not prove a send: before READY run the exact argv once for real from `env -i HOME=$HOME PATH=$PATH` (the launchd agent's env, no ORCA_*) to a chat the user approved, and put the result in the PR body
 - `src/core/config.ts`: Phase mapping defaults
 
 ## Branches
