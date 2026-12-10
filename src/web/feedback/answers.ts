@@ -7,14 +7,14 @@ import { answerSummary, askQuestions, effectivePicks, unanswered, type Ask, type
 import type { PrVerdict } from "../../core/contract.ts";
 import { draftKey, prDraftId, roundDraftId } from "../../core/drafts.ts";
 import type { Card, DesignRound } from "../../core/types.ts";
-import { giveFeedback, useDraft, useStore } from "../store.ts";
+import { giveFeedback, useDraft, useStore, type Given } from "../store.ts";
 
 /** What an answered Card looks like until the next snapshot. */
 const DONE: Partial<Card> = { waiting: null, awaitingPickup: true };
 
-/** Wraps a send: Focus holds the ask while the write runs and keeps the receipt (`focus/session.ts`). Default: just run it. */
-export type SendVia = (card: Card, feedback: Feedback, run: () => Promise<boolean>) => Promise<boolean>;
-export const direct: SendVia = (_card, _feedback, run) => run();
+/** Wraps a send: Focus holds the ask while the write runs and keeps the receipt with the Push outcome (`focus/session.ts`). Default: just run it. */
+export type SendVia = (card: Card, feedback: Feedback, run: () => Promise<Given>) => Promise<boolean>;
+export const direct: SendVia = async (_card, _feedback, run) => !!(await run());
 
 /** Send `f` through the one write path (`giveFeedback`: optimistic patch, rollback, the failure on the Card); the draft goes once it went through. */
 function sendFeedback(card: Card, f: Feedback | null, push: boolean, dKey: string, via: SendVia): Promise<boolean> {

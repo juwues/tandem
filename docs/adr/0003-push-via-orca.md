@@ -25,3 +25,15 @@ agent-workflow renamed its skills with an `aw-` prefix (agent-workflow#29): the 
 ## Note, 2026-11-27 (#32)
 
 The Push subject and the launch prompt are part of agent-workflow's board client contract v1 (`docs/contract.md`, "Push and launch"), which Tandem pins (ADR 0004, note of the same day).
+
+## Note, 2026-12-10 (#64)
+
+A coordinator that runs as an Orca chat (the default for new agent tabs) has no terminal: its Run's `coordinator_handle` is null, so the lookup above found no Run and no Push went out, while Focus's receipt still said "The agent goes on with your answer". Orca does not tell an outside caller which chat coordinates a Run (`run-current --from orca_session_id:<chat>` is refused). The lookup now:
+
+- reads every Run's handle from one `orchestration run-list --limit 100 --full` (no `run-show` per Run; without `--limit` Orca returns only the newest 10);
+- keeps the terminal rule for a Run whose handle is a connected terminal;
+- takes a Run with no handle as a chat coordinator's: its repo is the Orca repo id most of its workers' worktrees are in (`orchestration worker-list --run <id> --full`, `resource.worktreeId` = `<repoId>::<path>`, asked once per Run), and it counts as live while a chat (`agent list`, kind `chat`) is open at that repo's main checkout (`repo list`). The newest live Run per repo still wins. `agent list`, `repo list` and `worker-list` are asked only when a Run has no handle, and `worker-list` only until every repo with an open chat has its Run. A `worker-list` that fails is what a failed `run-show` was: "could not read Orca Run …", the Run's last answer stands while its chat is open, retried after 2 s. A failed `agent list` or `repo list` does not touch the terminal Runs: they stand, the chat Runs known before stand for up to 2 min after their chat was last seen open (as an unreachable Orca's last answer does), and a repo with neither says "could not ask Orca for its chats …" instead of "no Orca Run found".
+
+Accepted: a chat open in the main checkout that is not the coordinator makes the newest Run of that repo look live (the same class as a terminal that ran `/clear`, above). Focus's receipt now says per answer when its Push did not go out ("Not pushed (<why>): it waits on GitHub for the coordinator") and claims "The agents take it from here" only when every answer was pushed.
+
+Open: Orca's `send` help says "Status never wakes". Whether a `--type status` to `run:<id>` wakes a chat coordinator is not verified (it needs a send to a real Run); the type belongs to the board client contract.

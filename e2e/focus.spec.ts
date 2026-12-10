@@ -409,6 +409,14 @@ test("a Card opened from the palette while the start is on screen opens as its a
 });
 
 test("the end is a receipt: every Card answered in this Focus with the comment written, every Look marked Seen", async ({ page }) => {
+  // the first answer is written, but its Push finds no Run (#64): the server's answer is rewritten to say so
+  let first: string | null = null;
+  await page.route("**/api/cards/**", async (route) => {
+    if (route.request().method() !== "POST" || first) return route.fallback();
+    first = route.request().url();
+    const res = await route.fetch();
+    await route.fulfill({ response: res, json: { ...(await res.json()), push: { delivered: false, runId: null, reason: "no Orca Run found" } } });
+  });
   await page.goto("/waiting");
   await loaded(page);
   const rows = await list(page).locator('.qrow:not([data-kind="pickup"])').evaluateAll((els) => els.map((e) => [e.getAttribute("data-card")!, e.getAttribute("data-kind")!] as const));
@@ -430,10 +438,19 @@ test("the end is a receipt: every Card answered in this Focus with the comment w
   const blockers = rows.filter(([, k]) => k !== "look").length;
   const seen = rows.length - blockers;
   await expect(done).toContainText([blockers ? `${blockers} answered` : "", seen ? `${seen} marked Seen` : ""].filter(Boolean).join(" and "));
+  // the one answer whose Push did not go out: on the receipt as Sent, but not claimed as taken up (#64)
+  const unpushed = Number(/\/api\/cards\/acme\/app\/(\d+)\//.exec(first ?? "")?.[1]);
+  expect(unpushed).toBe(Number(rows[0]![0].split("#")[1]));
+  await expect(done.locator("p.muted").first()).toHaveText(/\. 1 not pushed: it waits on GitHub until a coordinator picks it up\.$/);
   for (const [key, kind] of rows) {
     const line = page.getByTestId("receipt").locator("li", { hasText: `#${key.split("#")[1]}` });
     if (kind === "look") await expect(line).toContainText("Marked Seen");
-    else await expect(line.locator("code")).toHaveText(/^(Decision D\d+: \S+|R\d+:\n- pick: \S+)/);
+    else {
+      await expect(line.locator("code")).toHaveText(/^(Decision D\d+: \S+|R\d+:\n- pick: \S+)/);
+      await expect(line).toContainText("Sent");
+      if (Number(key.split("#")[1]) === unpushed) await expect(line).toContainText("Not pushed (no Orca Run found for app): it waits on GitHub for the coordinator");
+      else await expect(line).not.toContainText("Not pushed");
+    }
   }
   await expect(done.getByRole("button", { name: /Open the Board/ })).toBeVisible();
   await done.getByRole("button", { name: /Agent activity/ }).click();

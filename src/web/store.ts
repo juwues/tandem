@@ -584,8 +584,11 @@ function advanceAfterAnswer(was: ReturnType<typeof waitingNow>) {
   if (next?.open) s.select(next.open);
 }
 
-/** Run a Feedback action: patch the Card at once, write, then report the Push outcome. Resolves to whether the write went through. `opts.cover`: sent from the ask's cover in Focus. */
-export async function giveFeedback(card: Card, action: string, body: Record<string, unknown>, patch: Partial<Card>, opts: { cover?: boolean } = {}): Promise<boolean> {
+/** What a Feedback write resolves to: false when it did not go through, else the Push it set off (null: no Push was asked for). */
+export type Given = false | { push: PushResult | null };
+
+/** Run a Feedback action: patch the Card at once, write, then report the Push outcome. Resolves to whether the write went through, and its Push (#64). `opts.cover`: sent from the ask's cover in Focus. */
+export async function giveFeedback(card: Card, action: string, body: Record<string, unknown>, patch: Partial<Card>, opts: { cover?: boolean } = {}): Promise<Given> {
   const { setNotice } = useStore.getState();
   useStore.getState().clearFailure(card.key);
   const was = waitingNow(useStore.getState());
@@ -621,7 +624,7 @@ export async function giveFeedback(card: Card, action: string, body: Record<stri
   } else {
     setNotice({ key: card.key, text: "Feedback given (not pushed)", canStart: false });
   }
-  return true;
+  return { push: push ?? null };
 }
 
 /**

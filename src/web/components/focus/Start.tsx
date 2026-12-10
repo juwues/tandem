@@ -3,7 +3,7 @@
 // that was written, every Look marked Seen. With nothing waiting, it says so and offers the two ways on.
 import { KIND_LABEL, askOf, kindOf, sinceOf, splitNew, tally, type Kind } from "../../../core/ask.ts";
 import type { Card } from "../../../core/types.ts";
-import type { ReceiptEntry } from "../../focus/session.ts";
+import { receiptLine, type ReceiptEntry } from "../../focus/session.ts";
 import { keyOf } from "../../keys.ts";
 import { blockerCount, useAllCards, useStore } from "../../store.ts";
 import { KindGlyph, RepoTag, ago, clock, shortRepo } from "../bits.tsx";
@@ -125,18 +125,18 @@ export function End({ receipt, queue, onStart }: { receipt: ReceiptEntry[]; queu
       <div className="focus-done" data-testid="focus-done">
         <CheckMark />
         <h1 className="cover-q">All clear</h1>
-        <p className="muted">{receipt.length ? `${tally(receipt.map((r) => r.kind))}. The agents take it from here.` : "Nothing was sent in this Focus."}</p>
+        <p className="muted">{receipt.length ? receiptLine(receipt, tally(receipt.map((r) => r.kind))) : "Nothing was sent in this Focus."}</p>
         {receipt.length > 0 && (
           <ol className="receipt" data-testid="receipt" aria-label="What was sent in this Focus">
             {receipt.map((r, i) => (
-              <li key={`${r.key}${i}`} data-kind={r.kind}>
+              <li key={`${r.key}${i}`} data-kind={r.kind} data-pushed={r.unpushed === null ? undefined : "false"}>
                 <KindGlyph kind={r.kind} />
                 <div className="receipt-main">
                   <span className="receipt-title">
                     {r.title} <RepoTag repo={r.repo} number={r.number} />
                   </span>
                   {r.comment !== null && <code>{r.comment}</code>}
-                  <span className="faint">{r.effect}</span>
+                  <span className={r.unpushed === null ? "faint" : "receipt-unpushed"}>{r.unpushed === null ? r.effect : `Not pushed (${r.unpushed}): it waits on GitHub for the coordinator`}</span>
                 </div>
                 <span className="receipt-state">
                   <i aria-hidden />

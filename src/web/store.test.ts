@@ -41,11 +41,17 @@ describe("giveFeedback", () => {
     expect(store.useStore.getState().failures[card.key]).toBe("Tandem's server did not answer");
   });
 
-  it("reports whether the write went through, so an answer's draft can be kept or dropped", async () => {
+  it("reports whether the write went through, and its Push, so an answer's draft can be kept or dropped and Focus can say what was pushed (#64)", async () => {
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "boom" }), { status: 500, headers: { "content-type": "application/json" } }));
     expect(await store.giveFeedback(card, "answer", {}, {})).toBe(false);
     vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ push: null }), { status: 200, headers: { "content-type": "application/json" } }));
-    expect(await store.giveFeedback(card, "answer", {}, {})).toBe(true);
+    expect(await store.giveFeedback(card, "answer", {}, {})).toEqual({ push: null });
+    const notPushed = { delivered: false, runId: null, reason: NO_RUN };
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ push: notPushed }), { status: 200, headers: { "content-type": "application/json" } }));
+    expect(await store.giveFeedback(card, "answer", {}, {})).toEqual({ push: notPushed });
+    // a failure after a success is still false: Focus keeps it off the receipt
+    vi.stubGlobal("fetch", async () => new Response(JSON.stringify({ error: "boom" }), { status: 500, headers: { "content-type": "application/json" } }));
+    expect(await store.giveFeedback(card, "answer", {}, {})).toBe(false);
   });
 });
 
